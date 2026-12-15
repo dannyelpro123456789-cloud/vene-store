@@ -186,16 +186,18 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
                 ),
         ),
         Container(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           decoration: BoxDecoration(
             color: esquema.surfaceContainerHighest,
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(24),
             ),
           ),
-          child: Column(
-            children: [
-              Row(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text('Moneda recibida:'),
@@ -287,6 +289,7 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
             ],
           ),
         ),
+      ),
       ],
     );
   }

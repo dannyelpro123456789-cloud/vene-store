@@ -57,6 +57,44 @@ def encriptarClave(clavePlana: str) -> str:
     hashBytes = bcrypt.hashpw(claveBytes, sal)
     return hashBytes.decode("utf-8")
 
+def _fechaCobroValor(valor):
+    if isinstance(valor, datetime):
+        fecha = valor
+    elif hasattr(valor, "year") and hasattr(valor, "month"):
+        fecha = datetime(valor.year, valor.month, valor.day, tzinfo=timezone.utc)
+    elif isinstance(valor, str) and valor.strip():
+        texto = valor.strip()
+        if texto.endswith("Z"):
+            texto = texto[:-1] + "+00:00"
+        try:
+            fecha = datetime.fromisoformat(texto)
+        except ValueError:
+            try:
+                fecha = datetime.strptime(texto[:10], "%Y-%m-%d").replace(
+                    tzinfo=timezone.utc,
+                )
+            except ValueError:
+                return None
+    else:
+        return None
+
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=timezone.utc)
+    return fecha.astimezone(timezone.utc)
+
+
+def suscripcionVencida(tienda: dict) -> bool:
+    if tienda.get("rol") == "master":
+        return False
+
+    cobro = _fechaCobroValor(tienda.get("cobro"))
+    if cobro is None:
+        return True
+
+    hoy = datetime.now(timezone.utc).date()
+    return cobro.date() < hoy
+
+
 def verificarClave(clavePlana: str, claveHash: str) -> bool:
     """Devuelve False ante cualquier problema (hash invalido, tipos raros)."""
     try:
@@ -83,6 +121,13 @@ async def tiendaActual(credenciales: HTTPAuthorizationCredentials = Depends(esqu
         )
     rol = tienda.get("rol", "")
     estado = tienda.get("estado", "")
+    if rol != "master" and suscripcionVencida(tienda):
+        await tiendas.update_one(
+            {"idTienda": idTienda},
+            {"$set": {"estado": "suspendida"}},
+        )
+        estado = "suspendida"
+
     if rol != "master" and estado != "activa":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

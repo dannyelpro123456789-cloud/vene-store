@@ -73,7 +73,7 @@ async def cobrarVenta(
             cantidadesPorCodigo.get(codigo, 0) + item.cantidad
         )
 
-    fechaVenta = datetime.now(timezone.utc).isoformat()
+    fechaVenta = datetime.now(timezone.utc)
 
     async def ejecutarCobro(sesion=None):
         productosVerificados = []
@@ -238,8 +238,8 @@ async def consultarResumenCierre(
     )
     finLocal = inicioLocal + timedelta(days=1)
 
-    inicioUTC = inicioLocal.astimezone(timezone.utc).isoformat()
-    finUTC = finLocal.astimezone(timezone.utc).isoformat()
+    inicioUTC = inicioLocal.astimezone(timezone.utc)
+    finUTC = finLocal.astimezone(timezone.utc)
 
     resumen = {
         "fecha": inicioLocal.date().isoformat(),
@@ -313,7 +313,7 @@ async def guardarCierre(
         raise HTTPException(400, "La sesion no tiene una tienda asociada")
 
     resumen = await consultarResumenCierre(tiendaSesion)
-    fechaGuardado = datetime.now(timezone.utc).isoformat()
+    fechaGuardado = datetime.now(timezone.utc)
 
     # La aplicacion usa una caja principal por tienda, salvo que la sesion
     # indique explicitamente otro identificador de caja.
@@ -347,6 +347,12 @@ async def guardarCierre(
         "gananciaUsd": gananciaUsd,
         "gananciaBs": gananciaBs,
         **resumen,
+        "fecha": datetime.combine(
+            datetime.strptime(resumen["fecha"], "%Y-%m-%d").date(),
+            datetime.min.time(),
+            tzinfo=timezone.utc,
+        ),
+        "fechaDia": resumen["fecha"],
         "guardadoEn": fechaGuardado,
     }
 

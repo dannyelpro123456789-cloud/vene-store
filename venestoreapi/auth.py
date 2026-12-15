@@ -13,6 +13,7 @@ from db import tiendas
 from seguridad import (
     LARGO_MAXIMO_CLAVE_BYTES,
     crearToken,
+    suscripcionVencida,
     encriptarClave,
     verificarClave,
     tiendaActual,
@@ -36,6 +37,14 @@ HASH_FALSO = encriptarClave(token_urlsafe(16))
 
 def normalizarCorreo(valor):
     return valor.strip().lower() if isinstance(valor, str) else valor
+
+
+def fechaTexto(valor):
+    if isinstance(valor, datetime):
+        return valor.date().isoformat()
+    if isinstance(valor, str):
+        return valor.split("T", 1)[0]
+    return ""
 
 
 class ModeloLogin(BaseModel):
@@ -127,8 +136,8 @@ async def asegurarMaster():
             "estado": "activa",
             "tasa": 40.0,
             "telefono": "0000000000",
-            "fecha": ahora.strftime("%Y-%m-%d"),
-            "cobro": (ahora + timedelta(days=365)).strftime("%Y-%m-%d"),
+            "fecha": ahora,
+            "cobro": ahora + timedelta(days=365),
         })
         return
 
@@ -177,8 +186,8 @@ async def asegurarDemo():
             "estado": "activa",
             "tasa": 40.0,
             "telefono": "04140000000",
-            "fecha": ahora.strftime("%Y-%m-%d"),
-            "cobro": (ahora + timedelta(days=30)).strftime("%Y-%m-%d"),
+            "fecha": ahora,
+            "cobro": ahora + timedelta(days=30),
         })
         return
 
@@ -221,6 +230,13 @@ async def iniciarSesion(entrada: ModeloLogin):
     rol = tienda.get("rol", "tienda")
     estado = tienda.get("estado", "")
 
+    if rol != "master" and suscripcionVencida(tienda):
+        await tiendas.update_one(
+            {"idTienda": tienda.get("idTienda")},
+            {"$set": {"estado": "suspendida"}},
+        )
+        estado = "suspendida"
+
     if rol != "master" and estado != "activa":
         raise HTTPException(
             403,
@@ -258,8 +274,8 @@ async def registrarTienda(entrada: ModeloRegistro):
         "estado": "pendiente",
         "rol": "tienda",
         "tasa": 40.0,
-        "fecha": ahora.strftime("%Y-%m-%d"),
-        "cobro": (ahora + timedelta(days=30)).strftime("%Y-%m-%d"),
+        "fecha": ahora,
+        "cobro": ahora + timedelta(days=30),
     }
 
     try:
@@ -276,7 +292,7 @@ async def registrarTienda(entrada: ModeloRegistro):
         "nombreTienda": nuevaTienda["tienda"],
         "encargado": nuevaTienda["encargado"],
         "estado": "pendiente",
-        "proximoCobro": nuevaTienda["cobro"],
+        "proximoCobro": fechaTexto(nuevaTienda["cobro"]),
     }
 
 
@@ -326,7 +342,7 @@ async def listarTiendas(
             "encargado": doc.get("encargado", ""),
             "telefono": doc.get("telefono", ""),
             "estado": doc.get("estado", ""),
-            "proximoCobro": doc.get("cobro", ""),
+            "proximoCobro": fechaTexto(doc.get("cobro", "")),
         })
 
     return comercios
@@ -344,9 +360,13 @@ async def cambiarEstadoTienda(
             "Acceso exclusivo para rol master",
         )
 
+    cambios = {"estado": entrada.estado}
+    if entrada.estado == "activa":
+        cambios["cobro"] = datetime.now(timezone.utc) + timedelta(days=30)
+
     resultado = await tiendas.update_one(
         {"idTienda": idTienda},
-        {"$set": {"estado": entrada.estado}},
+        {"$set": cambios},
     )
 
     if resultado.matched_count == 0:
