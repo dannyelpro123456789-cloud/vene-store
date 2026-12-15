@@ -5,7 +5,7 @@ Backend REST para Vene-Store, construido con FastAPI y MongoDB.
 ## Requisitos
 
 - Python 3.10 o superior
-- MongoDB accesible desde el equipo o contenedor
+- MongoDB accesible desde el equipo o servidor
 - Dependencias de `requirements.txt`
 
 ## Configuracion local
@@ -55,17 +55,25 @@ python -m unittest discover -s tests -v
 
 Las pruebas unitarias no necesitan credenciales reales ni modifican los documentos de la base.
 
-## Docker y despliegue
+## Despliegue en servidor
 
-Construye la imagen desde esta carpeta:
+En el servidor instala Python, crea un entorno virtual e instala las dependencias:
 
-```powershell
-docker build -t vene-store-api .
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
 
-El contenedor escucha en `PORT` si el proveedor lo define, o en `8000`. Configura las variables requeridas desde el panel de secretos del proveedor; no las hornees en la imagen. MongoDB debe tener una URI accesible desde el contenedor. Termina HTTPS en el proveedor o en un proxy inverso.
+Configura `MONGOURL`, `DBNAME`, `JWTSECRET` y `MASTERCLAVE` como variables del servicio. No copies el `.env` local al repositorio ni guardes secretos en el código. Ejecuta FastAPI detrás de un servidor HTTPS o proxy inverso:
 
-La imagen prepara la API, pero no crea el servicio de hosting ni la base de datos remota. Para publicar hace falta seleccionar el proveedor, configurar sus secretos y definir la URI de MongoDB.
+```bash
+uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+El proceso debe quedar administrado por el servicio de procesos del proveedor o por `systemd`. MongoDB debe ser accesible desde ese servidor y contar con respaldos.
+
+Despues de obtener la URL HTTPS publica, compila el APK desde `venestoreapp`:
 
 Despues de obtener la URL HTTPS publica, compila el APK desde `venestoreapp`:
 
