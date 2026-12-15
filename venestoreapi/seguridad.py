@@ -84,7 +84,7 @@ def _fechaCobroValor(valor):
 
 
 def suscripcionVencida(tienda: dict) -> bool:
-    if tienda.get("rol") == "master":
+    if tienda.get("rol") == "master" or tienda.get("idTienda") == "demo":
         return False
 
     cobro = _fechaCobroValor(tienda.get("cobro"))
@@ -98,7 +98,9 @@ def suscripcionVencida(tienda: dict) -> bool:
 def verificarClave(clavePlana: str, claveHash: str) -> bool:
     """Devuelve False ante cualquier problema (hash invalido, tipos raros)."""
     try:
-        claveBytes = clavePlana.encode("utf-8")[:LARGO_MAXIMO_CLAVE_BYTES]
+        claveBytes = clavePlana.encode("utf-8")
+        if len(claveBytes) > LARGO_MAXIMO_CLAVE_BYTES:
+            return False
         hashBytes = claveHash.encode("utf-8")
         return bcrypt.checkpw(claveBytes, hashBytes)
     except (ValueError, TypeError, AttributeError):

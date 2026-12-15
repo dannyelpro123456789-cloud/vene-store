@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from db import cliente, productos, ventas, movimiento, cierre
+from db import cliente, productos, ventas, movimiento, cierre, soportaTransacciones
 from seguridad import tiendaActual
 
 
@@ -19,12 +19,6 @@ class ModeloArticuloVenta(BaseModel):
 class ModeloCobrar(BaseModel):
     items: list[ModeloArticuloVenta]
     monedaPago: Literal["Bs", "USD"]
-
-
-async def soportaTransacciones() -> bool:
-    """Indica si el servidor MongoDB soporta transacciones multi-documento."""
-    info = await cliente.admin.command("hello")
-    return bool(info.get("setName")) or info.get("msg") == "isdbgrid"
 
 
 async def _revertirCobroStandalone(
@@ -139,7 +133,7 @@ async def cobrarVenta(
                     {
                         "idTienda": idTienda,
                         "codigo": dato["codigo"],
-                        "stock": {"$gte": dato["cantidad"]},
+                        "stock": dato["stockAnterior"],
                     },
                     {
                         "$inc": {

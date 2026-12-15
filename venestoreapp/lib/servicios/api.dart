@@ -2,7 +2,10 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class Api {
-  static const String urlBase = 'http://192.168.0.252:8000';
+  static const String urlBase = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://192.168.0.252:8000',
+  );
   static const FlutterSecureStorage almacenSeguro = FlutterSecureStorage();
 
   static final Dio cliente =

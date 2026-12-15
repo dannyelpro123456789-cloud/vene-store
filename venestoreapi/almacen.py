@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from pymongo import ReturnDocument
 
-from db import tiendas, productos, movimiento
+from db import cliente, tiendas, productos, movimiento, soportaTransacciones
 from seguridad import tiendaActual
 from pymongo.errors import DuplicateKeyError
 
@@ -12,21 +13,26 @@ enrutadorAlmacen = APIRouter()
 
 
 class ModeloTasa(BaseModel):
-    tasaDia: float = Field(ge=0)
+    tasaDia: float = Field(gt=0, allow_inf_nan=False)
 
 
 class ModeloProducto(BaseModel):
     codigo: str = ""
     nombre: str
-    costoUsd: float = Field(ge=0)
-    precioUsd: float = Field(ge=0)
+    costoUsd: float = Field(ge=0, allow_inf_nan=False)
+    precioUsd: float = Field(ge=0, allow_inf_nan=False)
     stock: int = Field(default=0, ge=0)
 
 
 class ModeloEntradaMercancia(BaseModel):
-    codigo: str
+    codigo: str = Field(min_length=1)
     cantidad: int = Field(gt=0)
-    costoUsd: float | None = Field(default=None, gt=0)
+    costoUsd: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+    @field_validator("codigo", mode="before")
+    @classmethod
+    def limpiarCodigo(cls, valor):
+        return valor.strip() if isinstance(valor, str) else valor
 
 
 @enrutadorAlmacen.patch("/tasa")
@@ -148,43 +154,62 @@ async def registrarEntradaMercancia(
     tiendaSesion: dict = Depends(tiendaActual),
 ):
     idTienda = tiendaSesion.get("idTienda")
+    fechaMovimiento = datetime.now(timezone.utc)
 
-    producto = await productos.find_one({
-        "idTienda": idTienda,
-        "codigo": entrada.codigo,
-    })
+    async def ejecutarEntrada(sesion=None):
+        actualizacion = {"$inc": {"stock": entrada.cantidad}}
+        if entrada.costoUsd is not None:
+            actualizacion["$set"] = {"costoUsd": float(entrada.costoUsd)}
 
-    if not producto:
-        raise HTTPException(404, "Producto no encontrado")
+        productoAnterior = await productos.find_one_and_update(
+            {"idTienda": idTienda, "codigo": entrada.codigo},
+            actualizacion,
+            return_document=ReturnDocument.BEFORE,
+            session=sesion,
+        )
+        if not productoAnterior:
+            raise HTTPException(404, "Producto no encontrado")
 
-    stockAnterior = int(producto.get("stock", 0))
-    nuevoStock = stockAnterior + entrada.cantidad
-    cambios = {"stock": nuevoStock}
+        stockAnterior = int(productoAnterior.get("stock", 0))
+        stockNuevo = stockAnterior + entrada.cantidad
+        try:
+            await movimiento.insert_one(
+                {
+                    "idTienda": idTienda,
+                    "codigo": entrada.codigo,
+                    "tipo": "entrada",
+                    "cantidad": entrada.cantidad,
+                    "stockAnterior": stockAnterior,
+                    "stockNuevo": stockNuevo,
+                    "fecha": fechaMovimiento,
+                },
+                session=sesion,
+            )
+        except Exception:
+            if sesion is None:
+                reversa = {"$inc": {"stock": -entrada.cantidad}}
+                filtroReversa = {
+                    "idTienda": idTienda,
+                    "codigo": entrada.codigo,
+                    "stock": {"$gte": entrada.cantidad},
+                }
+                if entrada.costoUsd is not None:
+                    reversa["$set"] = {
+                        "costoUsd": productoAnterior.get("costoUsd", 0.0),
+                    }
+                    filtroReversa["costoUsd"] = float(entrada.costoUsd)
+                await productos.update_one(filtroReversa, reversa)
+            raise
 
-    if entrada.costoUsd is not None:
-        cambios["costoUsd"] = float(entrada.costoUsd)
-
-    await productos.update_one(
-        {
-            "idTienda": idTienda,
+        return {
+            "mensaje": "Stock actualizado",
             "codigo": entrada.codigo,
-        },
-        {"$set": cambios},
-    )
+            "stockAnterior": stockAnterior,
+            "stockNuevo": stockNuevo,
+        }
 
-    await movimiento.insert_one({
-        "idTienda": idTienda,
-        "codigo": entrada.codigo,
-        "tipo": "entrada",
-        "cantidad": entrada.cantidad,
-        "stockAnterior": stockAnterior,
-        "stockNuevo": nuevoStock,
-        "fecha": datetime.now(timezone.utc).isoformat(),
-    })
+    if await soportaTransacciones():
+        async with await cliente.start_session() as sesion:
+            return await sesion.with_transaction(ejecutarEntrada)
 
-    return {
-        "mensaje": "Stock actualizado",
-        "codigo": entrada.codigo,
-        "stockAnterior": stockAnterior,
-        "stockNuevo": nuevoStock,
-    }
+    return await ejecutarEntrada()

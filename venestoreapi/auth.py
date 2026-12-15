@@ -5,9 +5,10 @@ from secrets import token_urlsafe
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from pymongo.errors import DuplicateKeyError
+from limites import limitarSolicitud
 
 from db import tiendas
 from seguridad import (
@@ -45,6 +46,12 @@ def fechaTexto(valor):
     if isinstance(valor, str):
         return valor.split("T", 1)[0]
     return ""
+
+
+def debeRenovarCobro(tienda: dict, estadoNuevo: str) -> bool:
+    return estadoNuevo == "activa" and (
+        tienda.get("estado") != "activa" or suscripcionVencida(tienda)
+    )
 
 
 class ModeloLogin(BaseModel):
@@ -217,7 +224,15 @@ def respuestaSesion(tienda: dict, token: str) -> dict:
 
 
 @enrutadorAuth.post("/login")
-async def iniciarSesion(entrada: ModeloLogin):
+async def iniciarSesion(entrada: ModeloLogin, request: Request):
+    await limitarSolicitud(request, "login-ip", 20, 900)
+    await limitarSolicitud(
+        request,
+        "login-cuenta",
+        10,
+        900,
+        identidad=entrada.correo,
+    )
     tienda = await buscarPorCorreo(entrada.correo)
 
     if not tienda:
@@ -252,7 +267,8 @@ async def iniciarSesion(entrada: ModeloLogin):
 
 
 @enrutadorAuth.post("/registro")
-async def registrarTienda(entrada: ModeloRegistro):
+async def registrarTienda(entrada: ModeloRegistro, request: Request):
+    await limitarSolicitud(request, "registro-ip", 5, 3600)
     existente = await buscarPorCorreo(entrada.correo)
 
     if existente:
@@ -360,17 +376,18 @@ async def cambiarEstadoTienda(
             "Acceso exclusivo para rol master",
         )
 
+    tienda = await tiendas.find_one({"idTienda": idTienda})
+    if not tienda:
+        raise HTTPException(404, "Tienda no encontrada")
+
     cambios = {"estado": entrada.estado}
-    if entrada.estado == "activa":
+    if debeRenovarCobro(tienda, entrada.estado):
         cambios["cobro"] = datetime.now(timezone.utc) + timedelta(days=30)
 
     resultado = await tiendas.update_one(
         {"idTienda": idTienda},
         {"$set": cambios},
     )
-
-    if resultado.matched_count == 0:
-        raise HTTPException(404, "Tienda no encontrada")
 
     return {
         "mensaje": "Estado actualizado",
