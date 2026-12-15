@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+venestoreapi/venv/
+venestoreapi/.venv/
+.env
+venestoreapi/.env
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Flutter build and cache
+venestoreapp/build/
+venestoreapp/.dart_tool/
+venestoreapp/.flutter-plugins-dependencies
+venestoreapp/.flutter-plugins
+venestoreapp/.packages
+venestoreapp/.gradle-home-clean/
+venestoreapp/android/.gradle/
+venestoreapp/android/build/
+venestoreapp/android/app/build/
+venestoreapp/android/local.properties
+venestoreapp/.pub-cache/
+venestoreapp/coverage/

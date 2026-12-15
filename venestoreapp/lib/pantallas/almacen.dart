@@ -1,0 +1,404 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:provider/provider.dart';
+
+import '../servicios/sesion.dart';
+import 'cierre.dart';
+
+class PantallaAlmacen extends StatefulWidget {
+  const PantallaAlmacen({super.key});
+
+  @override
+  State<PantallaAlmacen> createState() => EstadoPantallaAlmacen();
+}
+
+class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
+  void abrirNuevoProducto(EstadoSesion sesion) {
+    final controlNombre = TextEditingController();
+    final controlCodigo = TextEditingController();
+    final controlCosto = TextEditingController();
+    final controlPrecio = TextEditingController();
+    final controlStock = TextEditingController();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Registrar Producto',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: controlNombre,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del producto',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controlCodigo,
+                decoration: InputDecoration(
+                  labelText: 'Código (vacío = correlativo automático)',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.qr_code_scanner),
+                    onPressed: () => escanearParaCampo(controlCodigo),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: controlCosto,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Costo USD',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: controlPrecio,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Venta USD',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controlStock,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Cantidad inicial',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton(
+                  onPressed: () async {
+                    try {
+                      await sesion.crearProducto(
+                        nombre: controlNombre.text,
+                        codigo: controlCodigo.text,
+                        costoUsd:
+                            double.tryParse(
+                              controlCosto.text.replaceAll(',', '.'),
+                            ) ??
+                            0,
+                        precioUsd:
+                            double.tryParse(
+                              controlPrecio.text.replaceAll(',', '.'),
+                            ) ??
+                            0,
+                        stock: int.tryParse(controlStock.text) ?? 0,
+                      );
+                      await sesion.cargarCuaderno();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    } on DioException catch (error) {
+                      final detalle =
+                          error.response?.data?['detail'] ??
+                          'Error al guardar producto';
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(detalle.toString())),
+                        );
+                      }
+                    }
+                  },
+                  child: const Text('Guardar Producto'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void abrirEntradaMercancia(EstadoSesion sesion) {
+    final controlCodigo = TextEditingController();
+    final controlCantidad = TextEditingController();
+    final controlCosto = TextEditingController();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Meter Mercancía al Stock',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controlCodigo,
+              decoration: InputDecoration(
+                labelText: 'Código del producto (ej. 00001)',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.qr_code_scanner),
+                  onPressed: () => escanearParaCampo(controlCodigo),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: controlCantidad,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Unidades que entran',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: controlCosto,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Nuevo costo USD (opcional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton(
+                onPressed: () async {
+                  try {
+                    await sesion.sumarStock(
+                      codigo: controlCodigo.text,
+                      cantidad: int.tryParse(controlCantidad.text) ?? 0,
+                      costoUsd: double.tryParse(
+                        controlCosto.text.replaceAll(',', '.'),
+                      ),
+                    );
+                    await sesion.cargarCuaderno();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  } on DioException catch (error) {
+                    final detalle =
+                        error.response?.data?['detail'] ??
+                        'Producto no encontrado';
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(detalle.toString())),
+                      );
+                    }
+                  }
+                },
+                child: const Text('Sumar al Inventario'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void escanearParaCampo(TextEditingController destino) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Escanear código'),
+        content: SizedBox(
+          width: 280,
+          height: 240,
+          child: MobileScanner(
+            onDetect: (captura) {
+              final codigo = captura.barcodes.firstOrNull?.rawValue;
+              if (codigo != null && codigo.isNotEmpty) {
+                destino.text = codigo;
+                Navigator.pop(ctx);
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sesion = context.watch<EstadoSesion>();
+    final cuaderno = sesion.cuaderno;
+    final inversionUsd = ((cuaderno['inversionUsd'] ?? 0) as num).toDouble();
+    final ventasUsd = ((cuaderno['ventasUsd'] ?? 0) as num).toDouble();
+    final gananciaUsd = ((cuaderno['gananciaUsd'] ?? 0) as num).toDouble();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Row(
+            children: [
+              tarjetaMetrica(
+                'Inversión',
+                '\$${inversionUsd.toStringAsFixed(2)}',
+                Colors.blueGrey,
+              ),
+              const SizedBox(width: 8),
+              tarjetaMetrica(
+                'Ventas',
+                '\$${ventasUsd.toStringAsFixed(2)}',
+                Colors.teal,
+              ),
+              const SizedBox(width: 8),
+              tarjetaMetrica(
+                'Ganancia',
+                '\$${gananciaUsd.toStringAsFixed(2)}',
+                Colors.green,
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => abrirNuevoProducto(sesion),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nuevo Producto'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => abrirEntradaMercancia(sesion),
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('Meter Stock'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const PantallaCierreDia(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.summarize_outlined),
+              label: const Text('Ver Cierre del Día'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: sesion.productos.isEmpty
+              ? const Center(child: Text('Aún no tienes productos registrados'))
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: sesion.productos.length,
+                  itemBuilder: (_, indice) {
+                    final prod = sesion.productos[indice];
+                    return Card(
+                      child: ListTile(
+                        title: Text('${prod['nombre']}  [${prod['codigo']}]'),
+                        subtitle: Text(
+                          'Vendidos: ${prod['vendidos']}  |  Te quedan: ${prod['stock']}',
+                        ),
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              'Bs. ${prod['precioBs']}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
+                            Text(
+                              '\$${prod['precioUsd']}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget tarjetaMetrica(String titulo, String monto, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          children: [
+            Text(
+              titulo,
+              style: TextStyle(
+                fontSize: 12,
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              monto,
+              style: TextStyle(
+                fontSize: 16,
+                color: color,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
