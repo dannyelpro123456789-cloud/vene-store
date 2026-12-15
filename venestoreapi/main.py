@@ -1,5 +1,4 @@
 from contextlib import asynccontextmanager
-from os import getenv
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,15 +18,9 @@ async def cicloVida(aplicacion: FastAPI):
 
 app = FastAPI(title="Vene-Store API", lifespan=cicloVida)
 
-origenesPermitidos = [
-    origen.strip()
-    for origen in getenv("CORS_ORIGINS", "").split(",")
-    if origen.strip()
-]
-
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origenesPermitidos,
+    allow_origins=[],
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],

@@ -22,7 +22,7 @@ Variables requeridas:
 Variables opcionales:
 
 - `MASTERCORREO`: correo del Master; por defecto `master@venestore.com`.
-- `CORS_ORIGINS`: origenes web permitidos separados por comas. Flutter Web local en `localhost` y `127.0.0.1` ya esta permitido durante desarrollo. Para Android nativo CORS no aplica.
+- La app movil nativa no requiere configuracion CORS. `localhost` y `127.0.0.1` quedan permitidos solo para pruebas locales de Flutter Web.
 
 Genera el secreto JWT con:
 
@@ -63,7 +63,7 @@ Construye la imagen desde esta carpeta:
 docker build -t vene-store-api .
 ```
 
-El contenedor escucha en `PORT` si el proveedor lo define, o en `8000`. Configura las variables requeridas desde el panel de secretos del proveedor; no las hornees en la imagen. MongoDB debe tener una URI accesible desde el contenedor. Termina HTTPS en el proveedor o en un proxy inverso y configura `CORS_ORIGINS` solo con dominios web que realmente utilices.
+El contenedor escucha en `PORT` si el proveedor lo define, o en `8000`. Configura las variables requeridas desde el panel de secretos del proveedor; no las hornees en la imagen. MongoDB debe tener una URI accesible desde el contenedor. Termina HTTPS en el proveedor o en un proxy inverso.
 
 La imagen prepara la API, pero no crea el servicio de hosting ni la base de datos remota. Para publicar hace falta seleccionar el proveedor, configurar sus secretos y definir la URI de MongoDB.
 
