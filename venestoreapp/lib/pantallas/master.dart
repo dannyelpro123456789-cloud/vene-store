@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
 import 'login.dart';
 import 'tienda.dart';
@@ -23,7 +25,21 @@ class EstadoPantallaMaster extends State<PantallaMaster> {
 
   Future<void> abrirModoDemo() async {
     final sesion = context.read<EstadoSesion>();
-    await sesion.iniciarSesion('demo@venestore.com', 'demo2026');
+
+    try {
+      await sesion.abrirModoDemo();
+    } on DioException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            mensajeDeError(error, 'No se pudo abrir la tienda demo'),
+          ),
+        ),
+      );
+      return;
+    }
+
     if (!mounted) return;
     Navigator.pushReplacement(
       context,

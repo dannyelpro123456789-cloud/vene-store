@@ -9,7 +9,26 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-claveSecreta = getenv("JWTSECRET", "venestoreclave2026")
+LARGO_MINIMO_SECRETO = 32
+LARGO_MAXIMO_CLAVE_BYTES = 72  # limite de bcrypt
+
+
+def leerSecretoJwt() -> str:
+    """Lee JWTSECRET del entorno. No hay valor por defecto a proposito:
+    una clave escrita en el codigo permitiria fabricar tokens validos."""
+    secreto = getenv("JWTSECRET", "").strip()
+
+    if len(secreto) < LARGO_MINIMO_SECRETO:
+        raise RuntimeError(
+            "Falta JWTSECRET o es demasiado corta. Define en el archivo .env "
+            "una clave aleatoria de al menos 32 caracteres. Para generar una: "
+            'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+        )
+
+    return secreto
+
+
+claveSecreta = leerSecretoJwt()
 esquema = HTTPBearer()
 
 def crearToken(datos: dict, horasValidez: int = 24) -> str:
@@ -19,20 +38,33 @@ def crearToken(datos: dict, horasValidez: int = 24) -> str:
 
 def leerToken(token: str) -> dict:
     try:
-        return jwt.decode(token, claveSecreta, algorithms=["HS256"])
-    except Exception:
+        return jwt.decode(
+            token,
+            claveSecreta,
+            algorithms=["HS256"],
+            options={"require": ["exp"]},
+        )
+    except jwt.PyJWTError:
         return {}
 
 def encriptarClave(clavePlana: str) -> str:
-    sal = bcrypt.gensalt()
     claveBytes = clavePlana.encode("utf-8")
+
+    if len(claveBytes) > LARGO_MAXIMO_CLAVE_BYTES:
+        raise ValueError("La clave supera el maximo de 72 bytes")
+
+    sal = bcrypt.gensalt()
     hashBytes = bcrypt.hashpw(claveBytes, sal)
     return hashBytes.decode("utf-8")
 
 def verificarClave(clavePlana: str, claveHash: str) -> bool:
-    claveBytes = clavePlana.encode("utf-8")
-    hashBytes = claveHash.encode("utf-8")
-    return bcrypt.checkpw(claveBytes, hashBytes)
+    """Devuelve False ante cualquier problema (hash invalido, tipos raros)."""
+    try:
+        claveBytes = clavePlana.encode("utf-8")[:LARGO_MAXIMO_CLAVE_BYTES]
+        hashBytes = claveHash.encode("utf-8")
+        return bcrypt.checkpw(claveBytes, hashBytes)
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 async def tiendaActual(credenciales: HTTPAuthorizationCredentials = Depends(esquema)) -> dict:
     token = credenciales.credentials

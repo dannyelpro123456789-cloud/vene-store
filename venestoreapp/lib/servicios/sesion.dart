@@ -26,7 +26,18 @@ class EstadoSesion extends ChangeNotifier {
     );
 
     final datos = Map<String, dynamic>.from(respuesta.data as Map);
+    await guardarSesion(datos);
+  }
 
+  /// El master abre la tienda demo: la API le entrega una sesión de la demo,
+  /// así la app no necesita conocer ninguna contraseña.
+  Future<void> abrirModoDemo() async {
+    final respuesta = await Api.cliente.post('/master/demo');
+    final datos = Map<String, dynamic>.from(respuesta.data as Map);
+    await guardarSesion(datos);
+  }
+
+  Future<void> guardarSesion(Map<String, dynamic> datos) async {
     token = datos['token'] ?? '';
     rol = datos['rol'] ?? '';
     nombreTienda = datos['nombreTienda'] ?? 'Panel Master';

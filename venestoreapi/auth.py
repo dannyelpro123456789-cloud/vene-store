@@ -1,12 +1,17 @@
+import re
 from datetime import datetime, timezone, timedelta
+from os import getenv
+from secrets import token_urlsafe
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from pymongo.errors import DuplicateKeyError
 
 from db import tiendas
 from seguridad import (
+    LARGO_MAXIMO_CLAVE_BYTES,
     crearToken,
     encriptarClave,
     verificarClave,
@@ -15,34 +20,108 @@ from seguridad import (
 
 enrutadorAuth = APIRouter()
 
+# Claves que estuvieron escritas en el repositorio publico. Solo sirven para
+# detectarlas y reemplazarlas al arrancar; nunca para crear cuentas.
+CLAVES_PUBLICAS_ANTIGUAS = {
+    "master": "master2026",
+    "demo": "demo2026",
+}
+
+LARGO_MINIMO_CLAVE_MASTER = 12
+HORAS_SESION_DEMO = 4
+
+# Hash falso: el login tarda lo mismo exista o no el correo.
+HASH_FALSO = encriptarClave(token_urlsafe(16))
+
+
+def normalizarCorreo(valor):
+    return valor.strip().lower() if isinstance(valor, str) else valor
+
 
 class ModeloLogin(BaseModel):
-    correo: str
-    clave: str
+    correo: str = Field(min_length=1, max_length=254)
+    clave: str = Field(min_length=1, max_length=256)
+
+    @field_validator("correo", mode="before")
+    @classmethod
+    def limpiarCorreo(cls, valor):
+        return normalizarCorreo(valor)
 
 
 class ModeloRegistro(BaseModel):
-    correo: str
-    clave: str
-    nombreTienda: str
-    encargado: str
-    telefono: str = ""
+    correo: EmailStr
+    clave: str = Field(min_length=8, max_length=72)
+    nombreTienda: str = Field(min_length=2, max_length=80)
+    encargado: str = Field(min_length=2, max_length=80)
+    telefono: str = Field(default="", max_length=30)
+
+    @field_validator("correo", mode="before")
+    @classmethod
+    def limpiarCorreo(cls, valor):
+        return normalizarCorreo(valor)
+
+    @field_validator("nombreTienda", "encargado", "telefono", mode="before")
+    @classmethod
+    def limpiarTexto(cls, valor):
+        return valor.strip() if isinstance(valor, str) else valor
+
+    @field_validator("clave")
+    @classmethod
+    def validarLargoClave(cls, valor):
+        if len(valor.encode("utf-8")) > LARGO_MAXIMO_CLAVE_BYTES:
+            raise ValueError("La contraseña es demasiado larga")
+        return valor
 
 
 class ModeloEstadoTienda(BaseModel):
     estado: Literal["activa", "pendiente", "suspendida"]
 
 
-async def iniciarDatos():
-    master = await tiendas.find_one({"correo": "master@venestore.com"})
+async def buscarPorCorreo(correo: str) -> dict | None:
+    """Busca una tienda por correo sin distinguir mayusculas."""
+    tienda = await tiendas.find_one({"correo": correo})
 
-    if not master:
+    if tienda:
+        return tienda
+
+    # Cuentas antiguas pudieron guardarse con mayusculas.
+    return await tiendas.find_one({
+        "correo": {
+            "$regex": f"^{re.escape(correo)}$",
+            "$options": "i",
+        },
+    })
+
+
+async def asegurarMaster():
+    correo = normalizarCorreo(
+        getenv("MASTERCORREO", "master@venestore.com")
+    )
+    clave = getenv("MASTERCLAVE", "")
+
+    if clave and (
+        len(clave) < LARGO_MINIMO_CLAVE_MASTER
+        or len(clave.encode("utf-8")) > LARGO_MAXIMO_CLAVE_BYTES
+    ):
+        raise RuntimeError(
+            "MASTERCLAVE debe tener entre 12 y 72 caracteres."
+        )
+
+    master = await tiendas.find_one({"idTienda": "master"})
+
+    if master is None:
+        if not clave:
+            raise RuntimeError(
+                "Falta MASTERCLAVE. Define en el archivo .env la clave "
+                "del usuario master (minimo 12 caracteres) para crearlo."
+            )
+
         ahora = datetime.now(timezone.utc)
 
         await tiendas.insert_one({
             "idTienda": "master",
-            "correo": "master@venestore.com",
-            "clave": encriptarClave("master2026"),
+            "correo": correo,
+            "clave": encriptarClave(clave),
             "tienda": "Master",
             "rol": "master",
             "estado": "activa",
@@ -51,16 +130,48 @@ async def iniciarDatos():
             "fecha": ahora.strftime("%Y-%m-%d"),
             "cobro": (ahora + timedelta(days=365)).strftime("%Y-%m-%d"),
         })
+        return
 
-    demo = await tiendas.find_one({"correo": "demo@venestore.com"})
+    if clave:
+        # El .env manda: si cambia la clave o el correo, se actualizan.
+        cambios = {}
 
-    if not demo:
+        if not verificarClave(clave, master.get("clave", "")):
+            cambios["clave"] = encriptarClave(clave)
+
+        if master.get("correo") != correo:
+            cambios["correo"] = correo
+
+        if cambios:
+            await tiendas.update_one(
+                {"idTienda": "master"},
+                {"$set": cambios},
+            )
+        return
+
+    if verificarClave(
+        CLAVES_PUBLICAS_ANTIGUAS["master"],
+        master.get("clave", ""),
+    ):
+        raise RuntimeError(
+            "El usuario master todavia usa la clave publica antigua. "
+            "Define MASTERCLAVE en el archivo .env y reinicia: se "
+            "reemplazara automaticamente."
+        )
+
+
+async def asegurarDemo():
+    # La tienda demo solo se abre desde el panel master (/master/demo),
+    # por eso su clave es aleatoria y nadie la conoce.
+    demo = await tiendas.find_one({"idTienda": "demo"})
+
+    if demo is None:
         ahora = datetime.now(timezone.utc)
 
         await tiendas.insert_one({
             "idTienda": "demo",
             "correo": "demo@venestore.com",
-            "clave": encriptarClave("demo2026"),
+            "clave": encriptarClave(token_urlsafe(32)),
             "tienda": "Bodega Demo",
             "rol": "tienda",
             "estado": "activa",
@@ -69,26 +180,42 @@ async def iniciarDatos():
             "fecha": ahora.strftime("%Y-%m-%d"),
             "cobro": (ahora + timedelta(days=30)).strftime("%Y-%m-%d"),
         })
+        return
+
+    if verificarClave(
+        CLAVES_PUBLICAS_ANTIGUAS["demo"],
+        demo.get("clave", ""),
+    ):
+        await tiendas.update_one(
+            {"idTienda": "demo"},
+            {"$set": {"clave": encriptarClave(token_urlsafe(32))}},
+        )
+
+
+async def iniciarDatos():
+    await asegurarMaster()
+    await asegurarDemo()
+
+
+def respuestaSesion(tienda: dict, token: str) -> dict:
+    return {
+        "token": token,
+        "rol": tienda.get("rol", "tienda"),
+        "nombreTienda": tienda.get("tienda", ""),
+        "tasaDia": float(tienda.get("tasa", 40.0)),
+        "idTienda": tienda.get("idTienda", ""),
+    }
 
 
 @enrutadorAuth.post("/login")
 async def iniciarSesion(entrada: ModeloLogin):
-    tienda = await tiendas.find_one({"correo": entrada.correo})
+    tienda = await buscarPorCorreo(entrada.correo)
 
     if not tienda:
+        verificarClave(entrada.clave, HASH_FALSO)
         raise HTTPException(401, "Credenciales invalidas")
 
-    claveValida = False
-
-    try:
-        claveValida = verificarClave(
-            entrada.clave,
-            tienda.get("clave", ""),
-        )
-    except Exception:
-        claveValida = entrada.clave == tienda.get("clave", "")
-
-    if not claveValida:
+    if not verificarClave(entrada.clave, tienda.get("clave", "")):
         raise HTTPException(401, "Credenciales invalidas")
 
     rol = tienda.get("rol", "tienda")
@@ -100,24 +227,17 @@ async def iniciarSesion(entrada: ModeloLogin):
             "Suscripcion inactiva o pendiente de pago",
         )
 
-    idTienda = tienda.get("idTienda", "")
     token = crearToken({
-        "idTienda": idTienda,
+        "idTienda": tienda.get("idTienda", ""),
         "rol": rol,
     })
 
-    return {
-        "token": token,
-        "rol": rol,
-        "nombreTienda": tienda.get("tienda", ""),
-        "tasaDia": float(tienda.get("tasa", 40.0)),
-        "idTienda": idTienda,
-    }
+    return respuestaSesion(tienda, token)
 
 
 @enrutadorAuth.post("/registro")
 async def registrarTienda(entrada: ModeloRegistro):
-    existente = await tiendas.find_one({"correo": entrada.correo})
+    existente = await buscarPorCorreo(entrada.correo)
 
     if existente:
         raise HTTPException(
@@ -132,9 +252,9 @@ async def registrarTienda(entrada: ModeloRegistro):
         "idTienda": idTienda,
         "correo": entrada.correo,
         "clave": encriptarClave(entrada.clave),
-        "tienda": entrada.nombreTienda.strip(),
-        "encargado": entrada.encargado.strip(),
-        "telefono": entrada.telefono.strip(),
+        "tienda": entrada.nombreTienda,
+        "encargado": entrada.encargado,
+        "telefono": entrada.telefono,
         "estado": "pendiente",
         "rol": "tienda",
         "tasa": 40.0,
@@ -142,7 +262,13 @@ async def registrarTienda(entrada: ModeloRegistro):
         "cobro": (ahora + timedelta(days=30)).strftime("%Y-%m-%d"),
     }
 
-    await tiendas.insert_one(nuevaTienda)
+    try:
+        await tiendas.insert_one(nuevaTienda)
+    except DuplicateKeyError:
+        raise HTTPException(
+            400,
+            "El correo ya se encuentra registrado",
+        )
 
     return {
         "mensaje": "Tienda registrada con exito",
@@ -152,6 +278,32 @@ async def registrarTienda(entrada: ModeloRegistro):
         "estado": "pendiente",
         "proximoCobro": nuevaTienda["cobro"],
     }
+
+
+@enrutadorAuth.post("/master/demo")
+async def abrirTiendaDemo(
+    tiendaSesion: dict = Depends(tiendaActual),
+):
+    if tiendaSesion.get("rol") != "master":
+        raise HTTPException(
+            403,
+            "Acceso exclusivo para rol master",
+        )
+
+    demo = await tiendas.find_one({"idTienda": "demo"})
+
+    if not demo:
+        raise HTTPException(404, "La tienda demo no existe")
+
+    if demo.get("estado") != "activa":
+        raise HTTPException(403, "La tienda demo esta suspendida")
+
+    token = crearToken(
+        {"idTienda": "demo", "rol": "tienda"},
+        horasValidez=HORAS_SESION_DEMO,
+    )
+
+    return respuestaSesion(demo, token)
 
 
 @enrutadorAuth.get("/tiendas")
