@@ -4,6 +4,22 @@ import 'package:provider/provider.dart';
 
 import '../servicios/sesion.dart';
 
+/// Fecha de un cierre lista para mostrar (por ejemplo `2026-12-16`).
+///
+/// La API devuelve `fecha` como instante ISO (`2026-12-16T00:00:00+00:00`),
+/// que no debe mostrarse tal cual ni convertirse a hora local: medianoche UTC
+/// en Lima cae el día anterior. Por eso se prefiere `fechaDia`, y para los
+/// cierres antiguos que no la tienen se toma solo la parte anterior a la `T`.
+String fechaDelCierre(Map<String, dynamic> cierre) {
+  final dia = cierre['fechaDia']?.toString().trim() ?? '';
+  if (dia.isNotEmpty) return dia;
+
+  final fecha = cierre['fecha']?.toString().trim() ?? '';
+  if (fecha.isEmpty) return '—';
+
+  return fecha.split('T').first;
+}
+
 class PantallaCierreDia extends StatefulWidget {
   const PantallaCierreDia({super.key});
 
@@ -267,7 +283,7 @@ class _EstadoPantallaCierreDia extends State<PantallaCierreDia> {
             else
               ...historial.map((registro) {
                 final cierre = Map<String, dynamic>.from(registro as Map);
-                final fecha = cierre['fecha']?.toString() ?? '—';
+                final fecha = fechaDelCierre(cierre);
                 final cantidad =
                     (cierre['cantidadVentas'] as num?)?.toInt() ?? 0;
                 final ventasUsd =
@@ -304,7 +320,7 @@ class _EstadoPantallaCierreDia extends State<PantallaCierreDia> {
     showDialog<void>(
       context: context,
       builder: (contextDialogo) => AlertDialog(
-        title: Text('Cierre ${cierre['fecha'] ?? '—'}'),
+        title: Text('Cierre ${fechaDelCierre(cierre)}'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
