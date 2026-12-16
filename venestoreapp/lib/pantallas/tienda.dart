@@ -42,10 +42,10 @@ class EstadoPantallaTienda extends State<PantallaTienda> {
           ),
           IconButton(
             icon: const Icon(Icons.logout),
-            onPressed: () {
-              sesion.limpiarCarrito();
-              Navigator.pushReplacement(
-                context,
+            onPressed: () async {
+              final navegador = Navigator.of(context);
+              await sesion.cerrarSesion();
+              navegador.pushReplacement(
                 MaterialPageRoute(builder: (_) => const PantallaLogin()),
               );
             },

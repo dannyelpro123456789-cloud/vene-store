@@ -61,9 +61,10 @@ class EstadoPantallaMaster extends State<PantallaMaster> {
           ),
           IconButton(
             icon: const Icon(Icons.logout),
-            onPressed: () {
-              Navigator.pushReplacement(
-                context,
+            onPressed: () async {
+              final navegador = Navigator.of(context);
+              await sesion.cerrarSesion();
+              navegador.pushReplacement(
                 MaterialPageRoute(builder: (_) => const PantallaLogin()),
               );
             },

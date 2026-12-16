@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
+import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
 
 class PantallaCaja extends StatefulWidget {
@@ -77,7 +78,6 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
 
     try {
       await sesion.cobrarVenta(monedaPago: monedaPago);
-      await sesion.cargarCuaderno();
 
       if (!mounted) return;
 
@@ -85,11 +85,9 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
         const SnackBar(content: Text('Venta cobrada y stock actualizado')),
       );
     } on DioException catch (error) {
-      final detalle = error.response?.data?['detail'] ?? 'Error al cobrar';
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(detalle.toString())),
+          SnackBar(content: Text(mensajeDeError(error, 'Error al cobrar'))),
         );
       }
     } finally {

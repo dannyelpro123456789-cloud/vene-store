@@ -48,6 +48,32 @@ class EstadoSesion extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Cierra la sesión de verdad: borra el token guardado en el teléfono y
+  /// vacía todos los datos en memoria, para que la siguiente bodega que entre
+  /// en este mismo teléfono no vea nada de la anterior.
+  Future<void> cerrarSesion() async {
+    token = '';
+    rol = '';
+    nombreTienda = '';
+    idTienda = '';
+    tasaDia = 40.0;
+
+    productos = [];
+    carrito.clear();
+    cuaderno = {};
+    resumenCierre = {};
+    historialCierres = [];
+    tiendasMaster = [];
+
+    try {
+      await Api.almacenSeguro.delete(key: 'token');
+    } catch (_) {
+      // Aunque falle el borrado, los datos en memoria ya están vacíos.
+    }
+
+    notifyListeners();
+  }
+
   Future<void> registrarTienda({
     required String nombreComercio,
     required String encargado,
@@ -166,6 +192,7 @@ class EstadoSesion extends ChangeNotifier {
         )
         .toList();
 
+    // Si este POST falla, la venta NO se registró y el carrito se conserva.
     await Api.cliente.post(
       '/cobrar',
       data: {
@@ -174,9 +201,24 @@ class EstadoSesion extends ChangeNotifier {
       },
     );
 
+    // Desde aquí la venta ya está registrada: se vacía el carrito primero,
+    // para que un fallo al recargar no deje al cajero cobrando dos veces.
     carrito.clear();
-    await cargarProductos();
     notifyListeners();
+
+    await refrescarTrasVenta();
+  }
+
+  /// Recarga productos y cuaderno. Nunca lanza error: la venta ya se guardó,
+  /// y si la red falla aquí los datos se actualizan en la próxima carga.
+  Future<void> refrescarTrasVenta() async {
+    try {
+      await cargarProductos();
+    } catch (_) {}
+
+    try {
+      await cargarCuaderno();
+    } catch (_) {}
   }
 
   Future<void> cargarCuaderno() async {
