@@ -31,6 +31,21 @@ def solicitudPrueba():
 
 
 class AuthRouteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_consultar_sesion_devuelve_perfil_actual(self):
+        perfil = {
+            "idTienda": "tienda1",
+            "rol": "tienda",
+            "tienda": "Bodega Uno",
+            "tasa": 45.0,
+        }
+        resultado = await auth.consultarSesion(perfil)
+        self.assertEqual(resultado, {
+            "rol": "tienda",
+            "nombreTienda": "Bodega Uno",
+            "tasaDia": 45.0,
+            "idTienda": "tienda1",
+        })
+
     async def test_login_valido_emite_token(self):
         tienda = {
             "idTienda": "tienda1",

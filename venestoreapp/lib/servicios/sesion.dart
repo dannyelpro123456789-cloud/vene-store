@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 
 import 'api.dart';
 
@@ -15,6 +17,52 @@ class EstadoSesion extends ChangeNotifier {
   Map<String, dynamic> resumenCierre = {};
   List<dynamic> historialCierres = [];
   List<dynamic> tiendasMaster = [];
+
+  Future<bool> restaurarSesion() async {
+    String? tokenGuardado;
+    try {
+      tokenGuardado = await Api.almacenSeguro.read(key: 'token');
+    } on MissingPluginException {
+      return false;
+    }
+    if (tokenGuardado == null || tokenGuardado.isEmpty) return false;
+
+    token = tokenGuardado;
+    try {
+      final respuesta = await Api.cliente.get('/sesion');
+      _aplicarDatosSesion(Map<String, dynamic>.from(respuesta.data as Map));
+      notifyListeners();
+      return true;
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401 ||
+          error.response?.statusCode == 403 ||
+          error.response?.statusCode == 404) {
+        await cerrarSesion();
+        return false;
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> cerrarSesion() async {
+    token = '';
+    rol = '';
+    nombreTienda = '';
+    idTienda = '';
+    tasaDia = 40.0;
+    productos = [];
+    carrito.clear();
+    cuaderno = {};
+    resumenCierre = {};
+    historialCierres = [];
+    tiendasMaster = [];
+
+    try {
+      await Api.almacenSeguro.delete(key: 'token');
+    } catch (_) {}
+
+    notifyListeners();
+  }
 
   Future<void> iniciarSesion(String correo, String clave) async {
     final respuesta = await Api.cliente.post(
@@ -38,40 +86,17 @@ class EstadoSesion extends ChangeNotifier {
   }
 
   Future<void> guardarSesion(Map<String, dynamic> datos) async {
-    token = datos['token'] ?? '';
-    rol = datos['rol'] ?? '';
-    nombreTienda = datos['nombreTienda'] ?? 'Panel Master';
-    idTienda = datos['idTienda'] ?? '';
-    tasaDia = ((datos['tasaDia'] ?? 40.0) as num).toDouble();
-
+    _aplicarDatosSesion(datos);
     await Api.almacenSeguro.write(key: 'token', value: token);
     notifyListeners();
   }
 
-  /// Cierra la sesión de verdad: borra el token guardado en el teléfono y
-  /// vacía todos los datos en memoria, para que la siguiente bodega que entre
-  /// en este mismo teléfono no vea nada de la anterior.
-  Future<void> cerrarSesion() async {
-    token = '';
-    rol = '';
-    nombreTienda = '';
-    idTienda = '';
-    tasaDia = 40.0;
-
-    productos = [];
-    carrito.clear();
-    cuaderno = {};
-    resumenCierre = {};
-    historialCierres = [];
-    tiendasMaster = [];
-
-    try {
-      await Api.almacenSeguro.delete(key: 'token');
-    } catch (_) {
-      // Aunque falle el borrado, los datos en memoria ya están vacíos.
-    }
-
-    notifyListeners();
+  void _aplicarDatosSesion(Map<String, dynamic> datos) {
+    token = (datos['token'] as String?) ?? token;
+    rol = datos['rol'] ?? '';
+    nombreTienda = datos['nombreTienda'] ?? 'Panel Master';
+    idTienda = datos['idTienda'] ?? '';
+    tasaDia = ((datos['tasaDia'] ?? 40.0) as num).toDouble();
   }
 
   Future<void> registrarTienda({
@@ -169,6 +194,18 @@ class EstadoSesion extends ChangeNotifier {
     notifyListeners();
   }
 
+  void cambiarCantidad(String codigo, int cantidad) {
+    final indice = carrito.indexWhere((item) => item['codigo'] == codigo);
+    if (indice < 0) return;
+
+    if (cantidad <= 0) {
+      carrito.removeAt(indice);
+    } else {
+      carrito[indice]['cantidad'] = cantidad;
+    }
+    notifyListeners();
+  }
+
   void limpiarCarrito() {
     carrito.clear();
     notifyListeners();
@@ -182,7 +219,7 @@ class EstadoSesion extends ChangeNotifier {
 
   double get totalBs => totalUsd * tasaDia;
 
-  Future<void> cobrarVenta({required String monedaPago}) async {
+  Future<Map<String, dynamic>> cobrarVenta({required String monedaPago}) async {
     final items = carrito
         .map(
           (item) => {
@@ -192,8 +229,7 @@ class EstadoSesion extends ChangeNotifier {
         )
         .toList();
 
-    // Si este POST falla, la venta NO se registró y el carrito se conserva.
-    await Api.cliente.post(
+    final respuesta = await Api.cliente.post(
       '/cobrar',
       data: {
         'items': items,
@@ -201,16 +237,15 @@ class EstadoSesion extends ChangeNotifier {
       },
     );
 
-    // Desde aquí la venta ya está registrada: se vacía el carrito primero,
-    // para que un fallo al recargar no deje al cajero cobrando dos veces.
+    final comprobante = Map<String, dynamic>.from(respuesta.data as Map);
     carrito.clear();
     notifyListeners();
 
     await refrescarTrasVenta();
+    return comprobante;
   }
 
-  /// Recarga productos y cuaderno. Nunca lanza error: la venta ya se guardó,
-  /// y si la red falla aquí los datos se actualizan en la próxima carga.
+  /// La venta ya quedó guardada; una recarga fallida no debe parecer otro cobro.
   Future<void> refrescarTrasVenta() async {
     try {
       await cargarProductos();

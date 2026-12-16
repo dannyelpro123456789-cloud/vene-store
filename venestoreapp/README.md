@@ -1,17 +1,72 @@
-# venestoreapp
+# Vene-Store Mobile
 
-A new Flutter project.
+Aplicacion Flutter nativa para Android/iOS. Flutter Web se usa solo para desarrollo local; la distribucion final es mediante Play Store y App Store.
 
-## Getting Started
+## Requisitos
 
-This project is a starting point for a Flutter application.
+- Flutter SDK compatible con `environment.sdk` en `pubspec.yaml`
+- Backend Vene-Store accesible
+- Android SDK para compilar APK/AAB Android
+- macOS, Xcode y Apple Developer account para compilar/publicar iOS
 
-A few resources to get you started if this is your first Flutter project:
+## Desarrollo local
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```powershell
+cd F:\Vene-Store\venestoreapp
+flutter pub get
+flutter run -d chrome
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+La configuracion predeterminada de desarrollo apunta a la IP local `192.168.0.252:8000`. Puedes sobrescribirla al ejecutar:
+
+```powershell
+flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000
+```
+
+## Pruebas
+
+```powershell
+flutter analyze
+flutter test
+```
+
+El backend tiene pruebas unitarias en `venestoreapi` y un runner HTTP integral que usa una base Mongo temporal. Configura `MONGO_TEST_URL` con una MongoDB de pruebas antes de ejecutarlo; el runner crea y elimina una base aleatoria y no debe apuntar a produccion.
+
+## Configuracion de API para release
+
+Compila contra la URL HTTPS publica del backend:
+
+```powershell
+flutter build apk --release --dart-define=API_BASE_URL=https://TU-DOMINIO-DE-API
+```
+
+Para App Store, desde macOS:
+
+```bash
+flutter build ipa --release --dart-define=API_BASE_URL=https://TU-DOMINIO-DE-API
+```
+
+## Firma Android
+
+No distribuyas un release firmado con la clave debug. Genera una keystore privada y respalda una copia segura:
+
+```powershell
+keytool -genkeypair -v -keystore android/venestore-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias venestore
+```
+
+Crea `android/key.properties` (esta excluido por Git) y completa los valores localmente:
+
+```properties
+storePassword=TU_CLAVE_DE_KEYSTORE
+keyPassword=TU_CLAVE_DE_KEY
+keyAlias=venestore
+storeFile=venestore-release.jks
+```
+
+Gradle requiere ese archivo para `assembleRelease` o `bundleRelease`. No subas la keystore ni `key.properties` al repositorio. Usa siempre la misma keystore para futuras actualizaciones de la app.
+
+## Identificadores y publicacion
+
+El identificador actual de Android/iOS es `com.venestore.app.venestoreapp`. Confirma que sea el definitivo y que este disponible bajo tu cuenta antes de publicar; cambiarlo despues crea otra aplicacion para las tiendas.
+
+Antes de publicar tambien hacen falta los datos de las cuentas de Play Console/App Store Connect, ficha de la app, politica de privacidad, declaraciones de datos/permisos, capturas e iconos finales. La firma iOS debe completarse con Xcode y el equipo Apple correspondiente.

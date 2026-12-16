@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import 'servicios/sesion.dart';
 import 'pantallas/login.dart';
+import 'pantallas/master.dart';
+import 'pantallas/tienda.dart';
 
 void main() {
   runApp(
@@ -25,7 +27,68 @@ class VeneStoreApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F766E)),
         useMaterial3: true,
       ),
-      home: const PantallaLogin(),
+      home: const PantallaInicio(),
+    );
+  }
+}
+
+class PantallaInicio extends StatefulWidget {
+  const PantallaInicio({super.key});
+
+  @override
+  State<PantallaInicio> createState() => _EstadoPantallaInicio();
+}
+
+class _EstadoPantallaInicio extends State<PantallaInicio> {
+  late Future<bool> restauracion;
+
+  @override
+  void initState() {
+    super.initState();
+    restauracion = context.read<EstadoSesion>().restaurarSesion();
+  }
+
+  void reintentar() {
+    setState(() {
+      restauracion = context.read<EstadoSesion>().restaurarSesion();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: restauracion,
+      builder: (context, resultado) {
+        if (resultado.hasError) {
+          return Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('No se pudo comprobar la sesión.'),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: reintentar,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Reintentar'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        if (!resultado.hasData) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (!resultado.data!) return const PantallaLogin();
+        return context.watch<EstadoSesion>().rol == 'master'
+            ? const PantallaMaster()
+            : const PantallaTienda();
+      },
     );
   }
 }

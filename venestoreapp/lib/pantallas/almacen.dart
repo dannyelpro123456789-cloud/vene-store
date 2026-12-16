@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
@@ -234,6 +235,7 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
   }
 
   void escanearParaCampo(TextEditingController destino) {
+    var codigoLeido = false;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -243,8 +245,12 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
           height: 240,
           child: MobileScanner(
             onDetect: (captura) {
+              if (codigoLeido) return;
               final codigo = captura.barcodes.firstOrNull?.rawValue;
               if (codigo != null && codigo.isNotEmpty) {
+                codigoLeido = true;
+                HapticFeedback.selectionClick();
+                SystemSound.play(SystemSoundType.alert);
                 destino.text = codigo;
                 Navigator.pop(ctx);
               }
@@ -260,8 +266,11 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
     final sesion = context.watch<EstadoSesion>();
     final cuaderno = sesion.cuaderno;
     final inversionUsd = ((cuaderno['inversionUsd'] ?? 0) as num).toDouble();
+    final inversionBs = ((cuaderno['inversionBs'] ?? 0) as num).toDouble();
     final ventasUsd = ((cuaderno['ventasUsd'] ?? 0) as num).toDouble();
+    final ventasBs = ((cuaderno['ventasBs'] ?? 0) as num).toDouble();
     final gananciaUsd = ((cuaderno['gananciaUsd'] ?? 0) as num).toDouble();
+    final gananciaBs = ((cuaderno['gananciaBs'] ?? 0) as num).toDouble();
 
     return Column(
       children: [
@@ -271,18 +280,21 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
             children: [
               tarjetaMetrica(
                 'Inversión',
+                'Bs. ${inversionBs.toStringAsFixed(2)}',
                 '\$${inversionUsd.toStringAsFixed(2)}',
                 Colors.blueGrey,
               ),
               const SizedBox(width: 8),
               tarjetaMetrica(
                 'Ventas',
+                'Bs. ${ventasBs.toStringAsFixed(2)}',
                 '\$${ventasUsd.toStringAsFixed(2)}',
                 Colors.teal,
               ),
               const SizedBox(width: 8),
               tarjetaMetrica(
                 'Ganancia',
+                'Bs. ${gananciaBs.toStringAsFixed(2)}',
                 '\$${gananciaUsd.toStringAsFixed(2)}',
                 Colors.green,
               ),
@@ -341,7 +353,9 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
                       child: ListTile(
                         title: Text('${prod['nombre']}  [${prod['codigo']}]'),
                         subtitle: Text(
-                          'Vendidos: ${prod['vendidos']}  |  Te quedan: ${prod['stock']}',
+                          'Vendidos: ${prod['vendidos']}  |  '
+                          'Te quedan: ${prod['stock']}\n'
+                          'Costo: \$${prod['costoUsd']}',
                         ),
                         trailing: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -369,7 +383,12 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
     );
   }
 
-  Widget tarjetaMetrica(String titulo, String monto, Color color) {
+  Widget tarjetaMetrica(
+    String titulo,
+    String montoBs,
+    String montoUsd,
+    Color color,
+  ) {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(12),
@@ -389,12 +408,17 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
             ),
             const SizedBox(height: 4),
             Text(
-              monto,
+              montoBs,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 14,
                 color: color,
                 fontWeight: FontWeight.bold,
               ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              montoUsd,
+              style: TextStyle(fontSize: 11, color: color),
             ),
           ],
         ),

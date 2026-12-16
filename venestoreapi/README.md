@@ -55,6 +55,16 @@ python -m unittest discover -s tests -v
 
 Las pruebas unitarias no necesitan credenciales reales ni modifican los documentos de la base.
 
+Para probar los flujos HTTP completos, define `MONGO_TEST_URL` con una instancia Mongo de pruebas y ejecuta:
+
+```powershell
+$env:MONGO_TEST_URL = "mongodb://127.0.0.1:27017/?replicaSet=rs0"
+python tests/run_api_integration.py
+Remove-Item Env:MONGO_TEST_URL
+```
+
+El runner crea una base con nombre aleatorio, arranca una instancia temporal de la API y elimina esa base al terminar. No uses una URI de producción.
+
 ## Despliegue en servidor
 
 En el servidor instala Python, crea un entorno virtual e instala las dependencias:
@@ -81,3 +91,7 @@ Despues de obtener la URL HTTPS publica, compila el APK desde `venestoreapp`:
 cd F:\Vene-Store\venestoreapp
 flutter build apk --release --dart-define=API_BASE_URL=https://TU-DOMINIO-DE-API
 ```
+
+Para distribuir el APK de release, crea una keystore propia y configura `android/key.properties` localmente. Ese archivo y las keystores estan ignorados por Git. No uses la firma debug de desarrollo para Play Store. El identificador Android/iOS es `com.venestore.app.venestoreapp`; confirma que sea el identificador que quieres conservar y que este disponible en las tiendas antes de publicar.
+
+El proyecto iOS se debe compilar y firmar desde macOS con Xcode y una cuenta Apple Developer. Windows no puede generar el IPA final.

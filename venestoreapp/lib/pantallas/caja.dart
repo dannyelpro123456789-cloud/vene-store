@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
@@ -16,6 +17,7 @@ class PantallaCaja extends StatefulWidget {
 class EstadoPantallaCaja extends State<PantallaCaja> {
   final TextEditingController controlBusqueda = TextEditingController();
   bool cobrando = false;
+  bool codigoLeido = false;
   String monedaPago = 'Bs';
 
   void buscarYAgregar(EstadoSesion sesion, String texto) {
@@ -40,6 +42,7 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
   }
 
   void abrirEscaner(EstadoSesion sesion) {
+    codigoLeido = false;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -57,8 +60,12 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
             Expanded(
               child: MobileScanner(
                 onDetect: (captura) {
+                  if (codigoLeido) return;
                   final codigo = captura.barcodes.firstOrNull?.rawValue;
                   if (codigo != null && codigo.isNotEmpty) {
+                    codigoLeido = true;
+                    HapticFeedback.selectionClick();
+                    SystemSound.play(SystemSoundType.alert);
                     Navigator.pop(ctx);
                     buscarYAgregar(sesion, codigo);
                   }
@@ -77,13 +84,11 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
     setState(() => cobrando = true);
 
     try {
-      await sesion.cobrarVenta(monedaPago: monedaPago);
+      final comprobante = await sesion.cobrarVenta(monedaPago: monedaPago);
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Venta cobrada y stock actualizado')),
-      );
+      await mostrarComprobante(comprobante);
     } on DioException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -93,6 +98,58 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
     } finally {
       if (mounted) setState(() => cobrando = false);
     }
+  }
+
+  Future<void> mostrarComprobante(Map<String, dynamic> comprobante) async {
+    final articulos = (comprobante['items'] as List<dynamic>? ?? const [])
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+    final totalUsd = ((comprobante['totalUsd'] ?? 0) as num).toDouble();
+    final totalBs = ((comprobante['totalBs'] ?? 0) as num).toDouble();
+    final montoPagado = ((comprobante['montoPagado'] ?? 0) as num).toDouble();
+    final moneda = comprobante['monedaPago']?.toString() ?? monedaPago;
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Venta completada'),
+        content: SizedBox(
+          width: 360,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final item in articulos)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      '${item['nombre']} x${item['cantidad']}  '
+                      r'$'
+                      '${((item['subtotalUsd'] ?? 0) as num).toStringAsFixed(2)}',
+                    ),
+                  ),
+                const Divider(),
+                Text('Total: Bs. ${totalBs.toStringAsFixed(2)}'),
+                Text('Referencia: \$${totalUsd.toStringAsFixed(2)}'),
+                const SizedBox(height: 8),
+                Text(
+                  'Pagado: ${moneda == 'Bs' ? 'Bs. ' : r'$'}'
+                  '${montoPagado.toStringAsFixed(2)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Listo'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -169,13 +226,34 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
                         ),
                         subtitle: Text(
                           'Código: ${item['codigo']} · '
+                          'Bs. ${subtotalBs.toStringAsFixed(2)} · '
                           '\$${subtotalUsd.toStringAsFixed(2)}',
                         ),
-                        trailing: Text(
-                          'Bs. ${subtotalBs.toStringAsFixed(2)}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
+                        trailing: SizedBox(
+                          width: 126,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              IconButton(
+                                tooltip: 'Disminuir cantidad; quita al llegar a cero',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => sesion.cambiarCantidad(
+                                  item['codigo'].toString(),
+                                  (item['cantidad'] as int) - 1,
+                                ),
+                                icon: const Icon(Icons.remove_circle_outline),
+                              ),
+                              Text('${item['cantidad']}'),
+                              IconButton(
+                                tooltip: 'Aumentar cantidad',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => sesion.cambiarCantidad(
+                                  item['codigo'].toString(),
+                                  (item['cantidad'] as int) + 1,
+                                ),
+                                icon: const Icon(Icons.add_circle_outline),
+                              ),
+                            ],
                           ),
                         ),
                       ),

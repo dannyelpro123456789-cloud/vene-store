@@ -266,6 +266,18 @@ async def iniciarSesion(entrada: ModeloLogin, request: Request):
     return respuestaSesion(tienda, token)
 
 
+@enrutadorAuth.get("/sesion")
+async def consultarSesion(
+    tiendaSesion: dict = Depends(tiendaActual),
+):
+    return {
+        "rol": tiendaSesion.get("rol", "tienda"),
+        "nombreTienda": tiendaSesion.get("tienda", ""),
+        "tasaDia": float(tiendaSesion.get("tasa", 40.0)),
+        "idTienda": tiendaSesion.get("idTienda", ""),
+    }
+
+
 @enrutadorAuth.post("/registro")
 async def registrarTienda(entrada: ModeloRegistro, request: Request):
     await limitarSolicitud(request, "registro-ip", 5, 3600)
