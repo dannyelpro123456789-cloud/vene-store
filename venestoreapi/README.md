@@ -65,6 +65,38 @@ Remove-Item Env:MONGO_TEST_URL
 
 El runner crea una base con nombre aleatorio, arranca una instancia temporal de la API y elimina esa base al terminar. No uses una URI de producción.
 
+## Produccion
+
+Variables adicionales para produccion:
+
+- `ENTORNO=produccion`: apaga `/docs`, `/redoc` y `/openapi.json`. La imagen Docker ya lo define; en local no lo pongas y la documentacion sigue disponible.
+- `PORT`: puerto de escucha. Lo define el proveedor; si no existe se usa 8000.
+- `FORWARDED_ALLOW_IPS`: IPs de proxy en las que uvicorn confia para leer la IP real del cliente (`X-Forwarded-For`), que usa el limite de intentos. Por defecto solo `127.0.0.1`. Si detras del proxy del proveedor todos los usuarios aparecen con la misma IP, define `FORWARDED_ALLOW_IPS=*`, pero solo si la API es accesible unicamente a traves de ese proxy; si estuviera expuesta directamente, cualquiera podria falsear su IP y saltarse el limite.
+
+### MongoDB Atlas
+
+1. Crea un cluster. Atlas ya es un replica set, asi que las ventas y entradas de inventario usan transacciones.
+2. En Database Access crea un usuario propio de la aplicacion con permiso `readWrite` solo sobre la base `venestore`. No uses un usuario administrador.
+3. En Network Access permite la IP de tu servidor. Si el proveedor no da una IP fija, `0.0.0.0/0` funciona, pero entonces la unica defensa es una contrasena larga y aleatoria.
+4. Copia la cadena `mongodb+srv://...` en `MONGOURL`. Si la contrasena tiene caracteres especiales (`@`, `:`, `/`, `#`, `%`), codificalos en formato URL.
+5. Verifica en tu plan de Atlas si incluye respaldos automaticos y cuanto tiempo se conservan, y prueba restaurar uno antes de tener clientes reales.
+6. Para llevar datos de una base local: `mongodump` de la base local y `mongorestore` hacia Atlas. Haz un respaldo antes: al arrancar, la API migra fechas y correos.
+
+### Imagen Docker
+
+La carpeta incluye `Dockerfile` y `.dockerignore` (el `.env` nunca entra en la imagen). Prueba local:
+
+```bash
+docker build -t venestore-api .
+docker run --rm -p 8000:8000 --env-file .env -e ENTORNO=desarrollo venestore-api
+```
+
+En produccion los secretos (`MONGOURL`, `DBNAME`, `JWTSECRET`, `MASTERCLAVE`) se configuran como variables del servicio del proveedor.
+
+### Comprobacion de salud
+
+`GET /salud` responde 200 con `{"estado": "activo", "baseDatos": "ok"}` solo si MongoDB contesta, y 503 si no. Apunta el monitoreo del proveedor a esa ruta. `GET /estado` solo indica que el proceso esta vivo.
+
 ## Despliegue en servidor
 
 En el servidor instala Python, crea un entorno virtual e instala las dependencias:
@@ -82,8 +114,6 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 El proceso debe quedar administrado por el servicio de procesos del proveedor o por `systemd`. MongoDB debe ser accesible desde ese servidor y contar con respaldos.
-
-Despues de obtener la URL HTTPS publica, compila el APK desde `venestoreapp`:
 
 Despues de obtener la URL HTTPS publica, compila el APK desde `venestoreapp`:
 

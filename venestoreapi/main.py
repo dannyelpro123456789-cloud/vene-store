@@ -1,11 +1,24 @@
+import asyncio
 from contextlib import asynccontextmanager
+from os import getenv
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from auth import enrutadorAuth, iniciarDatos
 from almacen import enrutadorAlmacen
 from caja import enrutadorCaja
 from db import asegurarIndices, cliente
+
+SEGUNDOS_ESPERA_SALUD = 3
+
+
+def opcionesDocumentacion(entorno: str) -> dict:
+    """En produccion se apagan /docs, /redoc y /openapi.json: la app movil no
+    los necesita y asi no se publica el mapa completo de la API."""
+    if entorno.strip().lower() == "produccion":
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
 
 @asynccontextmanager
 async def cicloVida(aplicacion: FastAPI):
@@ -16,7 +29,11 @@ async def cicloVida(aplicacion: FastAPI):
     finally:
         cliente.close()
 
-app = FastAPI(title="Vene-Store API", lifespan=cicloVida)
+app = FastAPI(
+    title="Vene-Store API",
+    lifespan=cicloVida,
+    **opcionesDocumentacion(getenv("ENTORNO", "desarrollo")),
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -34,3 +51,18 @@ app.include_router(enrutadorCaja)
 @app.get("/estado")
 async def obtenerEstado():
     return {"estado": "activo", "servicio": "Vene-Store API"}
+
+
+@app.get("/salud")
+async def comprobarSalud():
+    """Para el monitoreo del proveedor: responde 200 solo si MongoDB contesta.
+    El detalle del fallo no se devuelve para no filtrar datos de la conexion."""
+    try:
+        await asyncio.wait_for(
+            cliente.admin.command("ping"),
+            timeout=SEGUNDOS_ESPERA_SALUD,
+        )
+    except Exception:
+        raise HTTPException(503, "Base de datos no disponible")
+
+    return {"estado": "activo", "baseDatos": "ok"}

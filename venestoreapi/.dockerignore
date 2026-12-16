@@ -1,0 +1,18 @@
+# Secretos: jamas deben entrar en la imagen
+.env
+.env.*
+*.pem
+*.key
+
+# Entornos y basura de Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# No hace falta en produccion
+tests/
+README.md
+Dockerfile
+.dockerignore
+.git
