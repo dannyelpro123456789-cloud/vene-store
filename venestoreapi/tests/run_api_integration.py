@@ -15,7 +15,7 @@ from pymongo import MongoClient
 
 
 API_DIR = Path(__file__).resolve().parents[1]
-DB_PREFIX = "venestore_integration_"
+DB_PREFIX = "vs_int_"
 
 
 def llamada(base, metodo, ruta, cuerpo=None, token=None):
@@ -256,7 +256,7 @@ def main():
             "No se reutiliza MONGOURL para evitar tocar datos de desarrollo o producción."
         )
 
-    nombreDb = f"{DB_PREFIX}{uuid.uuid4().hex}"
+    nombreDb = f"{DB_PREFIX}{uuid.uuid4().hex[:8]}"
     correoMaster = "master-integration@example.test"
     claveMaster = f"Integration-{secrets.token_urlsafe(18)}"
     puerto = socket.socket()
