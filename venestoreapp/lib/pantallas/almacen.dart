@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
+import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
 import 'cierre.dart';
+import 'ventas_hoy.dart';
 
 class PantallaAlmacen extends StatefulWidget {
   const PantallaAlmacen({super.key});
@@ -140,6 +142,181 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void abrirEditarProducto(EstadoSesion sesion, Map<String, dynamic> prod) {
+    final codigo = prod['codigo'].toString();
+    final controlNombre = TextEditingController(text: '${prod['nombre']}');
+    final controlCosto = TextEditingController(text: '${prod['costoUsd']}');
+    final controlPrecio = TextEditingController(text: '${prod['precioUsd']}');
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Editar producto [$codigo]',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: controlNombre,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del producto',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: controlCosto,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Costo USD',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: controlPrecio,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Venta USD',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'El stock cambia con "Meter Stock" y con las ventas.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton(
+                  onPressed: () async {
+                    final nombre = controlNombre.text.trim();
+                    final costo = double.tryParse(
+                      controlCosto.text.replaceAll(',', '.'),
+                    );
+                    final precio = double.tryParse(
+                      controlPrecio.text.replaceAll(',', '.'),
+                    );
+
+                    if (nombre.isEmpty || costo == null || precio == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Revisa el nombre, el costo y el precio'),
+                        ),
+                      );
+                      return;
+                    }
+
+                    try {
+                      await sesion.editarProducto(
+                        codigo: codigo,
+                        nombre: nombre,
+                        costoUsd: costo,
+                        precioUsd: precio,
+                      );
+                      await sesion.cargarCuaderno();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    } catch (error) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              mensajeDeError(error, 'No se pudo guardar'),
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                  child: const Text('Guardar cambios'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: () async {
+                  final confirmado = await confirmarEliminar(prod);
+                  if (confirmado != true) return;
+
+                  try {
+                    await sesion.eliminarProducto(codigo);
+                    await sesion.cargarCuaderno();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  } catch (error) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            mensajeDeError(error, 'No se pudo eliminar'),
+                          ),
+                        ),
+                      );
+                    }
+                  }
+                },
+                icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                label: const Text(
+                  'Eliminar producto',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<bool?> confirmarEliminar(Map<String, dynamic> prod) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Eliminar producto?'),
+        content: Text(
+          '${prod['nombre']} [${prod['codigo']}] se quitará del almacén. '
+          'Si ya tiene ventas registradas no se podrá eliminar.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
       ),
     );
   }
@@ -325,20 +502,38 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const PantallaCierreDia(),
-                  ),
-                );
-              },
-              icon: const Icon(Icons.summarize_outlined),
-              label: const Text('Ver Cierre del Día'),
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PantallaVentasHoy(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: const Text('Ventas de hoy'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PantallaCierreDia(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.summarize_outlined),
+                  label: const Text('Cierre del Día'),
+                ),
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -348,9 +543,12 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   itemCount: sesion.productos.length,
                   itemBuilder: (_, indice) {
-                    final prod = sesion.productos[indice];
+                    final prod = Map<String, dynamic>.from(
+                      sesion.productos[indice] as Map,
+                    );
                     return Card(
                       child: ListTile(
+                        onTap: () => abrirEditarProducto(sesion, prod),
                         title: Text('${prod['nombre']}  [${prod['codigo']}]'),
                         subtitle: Text(
                           'Vendidos: ${prod['vendidos']}  |  '

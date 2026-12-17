@@ -14,6 +14,7 @@ class AdaptadorHttpFalso implements HttpClientAdapter {
   final int codigo;
   final Map<String, dynamic> respuesta;
   RequestOptions? ultimaSolicitud;
+  final List<RequestOptions> solicitudes = [];
 
   @override
   Future<ResponseBody> fetch(
@@ -22,6 +23,7 @@ class AdaptadorHttpFalso implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     ultimaSolicitud = options;
+    solicitudes.add(options);
     return ResponseBody.fromString(
       jsonEncode(respuesta),
       codigo,
@@ -87,6 +89,7 @@ void main() {
       ..idTienda = 'tienda-1'
       ..tasaDia = 55.0
       ..productos = [<String, dynamic>{'codigo': '00001'}]
+      ..ventasHoy = [<String, dynamic>{'idVenta': 'abc'}]
       ..carrito.add(<String, dynamic>{'codigo': '00001', 'cantidad': 1});
 
     await sesion.cerrarSesion();
@@ -95,6 +98,7 @@ void main() {
     expect(sesion.token, isEmpty);
     expect(sesion.idTienda, isEmpty);
     expect(sesion.productos, isEmpty);
+    expect(sesion.ventasHoy, isEmpty);
     expect(sesion.carrito, isEmpty);
   });
 
@@ -111,5 +115,53 @@ void main() {
 
     sesion.cambiarCantidad('00001', 0);
     expect(sesion.carrito, isEmpty);
+  });
+
+  test('anular venta llama a DELETE /ventas/{id} aunque falle la recarga', () async {
+    // La respuesta no es una lista: las recargas fallan y no deben propagarse.
+    final adaptador = AdaptadorHttpFalso(200, {'mensaje': 'Venta anulada'});
+    Api.cliente.httpClientAdapter = adaptador;
+    final sesion = EstadoSesion();
+
+    await sesion.anularVenta('64b7f0c2a1b2c3d4e5f60718');
+
+    final primera = adaptador.solicitudes.first;
+    expect(primera.method, 'DELETE');
+    expect(primera.path, '/ventas/64b7f0c2a1b2c3d4e5f60718');
+  });
+
+  test('editar producto envía solo nombre, costo y precio', () async {
+    final adaptador = AdaptadorHttpFalso(200, {'mensaje': 'ok'});
+    Api.cliente.httpClientAdapter = adaptador;
+    final sesion = EstadoSesion();
+
+    // La recarga de productos falla con este adaptador; lo que importa es
+    // la petición enviada.
+    try {
+      await sesion.editarProducto(
+        codigo: '00001',
+        nombre: '  Harina  ',
+        costoUsd: 1.5,
+        precioUsd: 2.25,
+      );
+    } catch (_) {}
+
+    final primera = adaptador.solicitudes.first;
+    expect(primera.method, 'PATCH');
+    expect(primera.path, '/productos/00001');
+    expect(primera.data, {'nombre': 'Harina', 'costoUsd': 1.5, 'precioUsd': 2.25});
+  });
+
+  test('eliminar producto llama a DELETE /productos/{codigo}', () async {
+    final adaptador = AdaptadorHttpFalso(200, {'mensaje': 'ok'});
+    Api.cliente.httpClientAdapter = adaptador;
+    final sesion = EstadoSesion();
+
+    try {
+      await sesion.eliminarProducto('00001');
+    } catch (_) {}
+
+    expect(adaptador.solicitudes.first.method, 'DELETE');
+    expect(adaptador.solicitudes.first.path, '/productos/00001');
   });
 }

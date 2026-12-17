@@ -12,6 +12,7 @@ class EstadoSesion extends ChangeNotifier {
   double tasaDia = 40.0;
 
   List<dynamic> productos = [];
+  List<dynamic> ventasHoy = [];
   final List<Map<String, dynamic>> carrito = [];
   Map<String, dynamic> cuaderno = {};
   Map<String, dynamic> resumenCierre = {};
@@ -51,6 +52,7 @@ class EstadoSesion extends ChangeNotifier {
     idTienda = '';
     tasaDia = 40.0;
     productos = [];
+    ventasHoy = [];
     carrito.clear();
     cuaderno = {};
     resumenCierre = {};
@@ -154,6 +156,46 @@ class EstadoSesion extends ChangeNotifier {
     );
 
     await cargarProductos();
+  }
+
+  Future<void> editarProducto({
+    required String codigo,
+    required String nombre,
+    required double costoUsd,
+    required double precioUsd,
+  }) async {
+    await Api.cliente.patch(
+      '/productos/${Uri.encodeComponent(codigo)}',
+      data: {
+        'nombre': nombre.trim(),
+        'costoUsd': costoUsd,
+        'precioUsd': precioUsd,
+      },
+    );
+
+    await cargarProductos();
+  }
+
+  Future<void> eliminarProducto(String codigo) async {
+    await Api.cliente.delete('/productos/${Uri.encodeComponent(codigo)}');
+    await cargarProductos();
+  }
+
+  Future<void> cargarVentasHoy() async {
+    final respuesta = await Api.cliente.get('/ventas/hoy');
+    ventasHoy = List<dynamic>.from(respuesta.data as List);
+    notifyListeners();
+  }
+
+  /// Anula una venta de hoy: la API devuelve el stock y recalcula el cierre.
+  Future<void> anularVenta(String idVenta) async {
+    await Api.cliente.delete('/ventas/${Uri.encodeComponent(idVenta)}');
+
+    // La anulación ya se hizo; si una recarga falla no debe parecer un error.
+    try {
+      await cargarVentasHoy();
+    } catch (_) {}
+    await refrescarTrasVenta();
   }
 
   Future<void> sumarStock({
