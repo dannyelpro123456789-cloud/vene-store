@@ -41,6 +41,17 @@ def _rangoHoyVenezuela() -> tuple[str, datetime, datetime]:
     )
 
 
+def _ventaEsDeHoy(fecha, inicioUTC: datetime, finUTC: datetime) -> bool:
+    """True si la venta ocurrio dentro del dia actual de Venezuela."""
+    if not isinstance(fecha, datetime):
+        return False
+
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=timezone.utc)
+
+    return inicioUTC <= fecha < finUTC
+
+
 async def _revertirCobroStandalone(
     idTienda: str,
     descontados: list[dict],
@@ -288,6 +299,7 @@ async def anularVenta(
         raise HTTPException(400, "Identificador de venta invalido")
 
     fechaAnulacion = datetime.now(timezone.utc)
+    _, inicioUTC, finUTC = _rangoHoyVenezuela()
 
     async def ejecutarAnulacion(sesion=None):
         venta = await ventas.find_one(
@@ -296,6 +308,14 @@ async def anularVenta(
         )
         if not venta:
             raise HTTPException(404, "Venta no encontrada")
+
+        # Anular una venta de un dia ya cerrado dejaria el cierre guardado
+        # con totales que no coinciden con las ventas.
+        if not _ventaEsDeHoy(venta.get("fecha"), inicioUTC, finUTC):
+            raise HTTPException(
+                400,
+                "Solo se pueden anular ventas del dia actual",
+            )
 
         items = venta.get("items", [])
         devueltos = []

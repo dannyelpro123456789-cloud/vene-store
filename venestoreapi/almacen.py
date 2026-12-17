@@ -11,6 +11,8 @@ from seguridad import tiendaActual
 
 enrutadorAlmacen = APIRouter()
 
+LARGO_CORRELATIVO = 5
+
 
 class ModeloTasa(BaseModel):
     tasaDia: float = Field(gt=0, allow_inf_nan=False)
@@ -113,7 +115,10 @@ async def registrarProducto(
         )
         async for doc in cursorCodigos:
             cod = str(doc.get("codigo", ""))
-            if cod.isdigit():
+            # Solo cuentan los correlativos propios (hasta 5 digitos). Un
+            # codigo de barras real (EAN-13, etc.) tambien es numerico y
+            # haria saltar la numeracion a 7591234567891.
+            if cod.isdigit() and len(cod) <= LARGO_CORRELATIVO:
                 num = int(cod)
                 if num > maxCorrelativo:
                     maxCorrelativo = num
