@@ -109,8 +109,12 @@ class AnularVentaTests(unittest.IsolatedAsyncioTestCase):
             "items": [{"codigo": "00001", "cantidad": 2}],
         }
 
-    async def anular(self, venta):
+    async def anular(self, venta, yaAnulada=False, cierreGuardado=None):
         productoActualizado = {"stock": 8, "vendidos": 0}
+        marcar = AsyncMock(
+            return_value=SimpleNamespace(modified_count=0 if yaAnulada else 1),
+        )
+        self.guardarCierre = AsyncMock()
         with (
             patch("caja.soportaTransacciones", new=AsyncMock(return_value=False)),
             patch("caja.ventas.find_one", new=AsyncMock(return_value=venta)),
@@ -122,12 +126,16 @@ class AnularVentaTests(unittest.IsolatedAsyncioTestCase):
                 "caja.movimiento.insert_one",
                 new=AsyncMock(return_value=SimpleNamespace(inserted_id=1)),
             ),
+            patch("caja.ventas.update_one", new=marcar),
             patch("caja.ventas.delete_one", new=AsyncMock()) as borrar,
+            patch("caja.cierre.find_one", new=AsyncMock(return_value=cierreGuardado)),
+            patch("caja.guardarCierre", new=self.guardarCierre),
         ):
             try:
                 resultado = await caja.anularVenta(ID_VENTA, SESION_TIENDA)
             except HTTPException as error:
                 return error, actualizar, borrar
+            self.marcar = marcar
             return resultado, actualizar, borrar
 
     async def test_venta_de_hoy_se_anula_y_devuelve_el_stock(self):
@@ -137,7 +145,40 @@ class AnularVentaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resultado["mensaje"], "Venta anulada y stock restaurado")
         cambios = actualizar.await_args.args[1]
         self.assertEqual(cambios["$inc"], {"stock": 2, "vendidos": -2})
-        borrar.assert_awaited_once()
+        # Se conserva la venta: se marca como anulada, no se borra.
+        borrar.assert_not_awaited()
+        filtro, cambios = self.marcar.await_args.args
+        self.assertEqual(cambios["$set"]["estado"], "anulada")
+        self.assertIn("anuladaEn", cambios["$set"])
+        self.assertEqual(filtro["estado"], {"$ne": "anulada"})
+
+    async def test_venta_ya_anulada_no_devuelve_stock_otra_vez(self):
+        error, actualizar, _ = await self.anular(
+            self.ventaCon(datetime.now(timezone.utc)),
+            yaAnulada=True,
+        )
+        self.assertEqual(error.status_code, 400)
+        self.assertIn("ya fue anulada", error.detail)
+        actualizar.assert_not_awaited()
+
+    async def test_si_hay_cierre_guardado_de_hoy_se_recalcula(self):
+        resultado, _, _ = await self.anular(
+            self.ventaCon(datetime.now(timezone.utc)),
+            cierreGuardado={"_id": "x"},
+        )
+        self.guardarCierre.assert_awaited_once()
+        self.assertTrue(resultado["cierreActualizado"])
+
+    async def test_sin_cierre_guardado_no_se_crea_uno(self):
+        resultado, _, _ = await self.anular(
+            self.ventaCon(datetime.now(timezone.utc)),
+        )
+        self.guardarCierre.assert_not_awaited()
+        self.assertFalse(resultado["cierreActualizado"])
+
+    async def test_si_falla_recalcular_el_cierre_la_anulacion_sigue_valida(self):
+        with patch("caja.cierre.find_one", new=AsyncMock(side_effect=RuntimeError)):
+            self.assertFalse(await caja._actualizarCierreSiExiste(SESION_TIENDA))
 
     async def test_venta_de_otro_dia_no_se_puede_anular(self):
         for dias in (1, 2, 30):

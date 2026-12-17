@@ -242,6 +242,7 @@ async def eliminarProducto(
     tieneVentas = await ventas.find_one({
         "idTienda": idTienda,
         "items.codigo": codigoLimpio,
+        "estado": {"$ne": "anulada"},
     })
 
     if tieneVentas or int(producto.get("vendidos", 0)) > 0:

@@ -13,6 +13,11 @@ from seguridad import tiendaActual
 
 enrutadorCaja = APIRouter()
 
+# Una venta anulada se conserva con estado "anulada" (queda rastro), pero no
+# cuenta para ventas de hoy, cierre ni cuaderno. Las ventas antiguas no tienen
+# el campo, y `$ne` tambien las incluye.
+FILTRO_VENTA_VIGENTE = {"estado": {"$ne": "anulada"}}
+
 
 class ModeloArticuloVenta(BaseModel):
     codigo: str
@@ -262,6 +267,7 @@ async def listarVentasHoy(
             "$gte": inicioUTC,
             "$lt": finUTC,
         },
+        **FILTRO_VENTA_VIGENTE,
     }).sort("fecha", -1)
 
     listaVentas = []
@@ -317,6 +323,16 @@ async def anularVenta(
                 "Solo se pueden anular ventas del dia actual",
             )
 
+        # Se marca primero: si dos peticiones anulan a la vez, solo una gana
+        # y el stock no se devuelve dos veces.
+        marcada = await ventas.update_one(
+            {"_id": objectId, "idTienda": idTienda, **FILTRO_VENTA_VIGENTE},
+            {"$set": {"estado": "anulada", "anuladaEn": fechaAnulacion}},
+            session=sesion,
+        )
+        if marcada.modified_count != 1:
+            raise HTTPException(400, "La venta ya fue anulada")
+
         items = venta.get("items", [])
         devueltos = []
         idsMovimientos = []
@@ -359,17 +375,16 @@ async def anularVenta(
                     )
                     idsMovimientos.append(resMov.inserted_id)
 
-            await ventas.delete_one(
-                {"_id": objectId, "idTienda": idTienda},
-                session=sesion,
-            )
-
             return {
                 "mensaje": "Venta anulada y stock restaurado",
                 "idVenta": idVenta,
             }
         except Exception:
             if sesion is None:
+                await ventas.update_one(
+                    {"_id": objectId, "idTienda": idTienda},
+                    {"$unset": {"estado": "", "anuladaEn": ""}},
+                )
                 for dato in devueltos:
                     await productos.update_one(
                         {"idTienda": idTienda, "codigo": dato["codigo"]},
@@ -386,9 +401,14 @@ async def anularVenta(
 
     if await soportaTransacciones():
         async with await cliente.start_session() as sesion:
-            return await sesion.with_transaction(ejecutarAnulacion)
+            resultado = await sesion.with_transaction(ejecutarAnulacion)
+    else:
+        resultado = await ejecutarAnulacion(None)
 
-    return await ejecutarAnulacion(None)
+    resultado["cierreActualizado"] = await _actualizarCierreSiExiste(
+        tiendaSesion,
+    )
+    return resultado
 
 
 @enrutadorCaja.get("/cierre/resumen")
@@ -425,6 +445,7 @@ async def consultarResumenCierre(
             "$gte": inicioUTC,
             "$lt": finUTC,
         },
+        **FILTRO_VENTA_VIGENTE,
     })
 
     async for venta in cursor:
@@ -458,6 +479,24 @@ async def consultarResumenCierre(
             )
 
     return resumen
+
+
+async def _actualizarCierreSiExiste(tiendaSesion: dict) -> bool:
+    """Recalcula el cierre de hoy si ya estaba guardado.
+
+    Asi un cierre guardado no queda con totales de una venta anulada despues.
+    La venta ya esta anulada: si esto falla no se debe reportar error.
+    """
+    idTienda = tiendaSesion.get("idTienda")
+    fechaDia, _, _ = _rangoHoyVenezuela()
+
+    try:
+        if not await cierre.find_one({"_id": f"{idTienda}_{fechaDia}"}):
+            return False
+        await guardarCierre(tiendaSesion)
+        return True
+    except Exception:
+        return False
 
 
 @enrutadorCaja.post("/cierre/guardar")
@@ -561,7 +600,7 @@ async def consultarCuaderno(
 
     ventasUsd = 0.0
     gananciaUsd = 0.0
-    cursorVentas = ventas.find({"idTienda": idTienda})
+    cursorVentas = ventas.find({"idTienda": idTienda, **FILTRO_VENTA_VIGENTE})
 
     async for venta in cursorVentas:
         ventasUsd += float(venta.get("totalUsd", 0.0))
