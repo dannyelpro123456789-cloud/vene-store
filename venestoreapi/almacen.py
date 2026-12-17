@@ -3,10 +3,10 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from pymongo import ReturnDocument
-
-from db import cliente, tiendas, productos, movimiento, soportaTransacciones
-from seguridad import tiendaActual
 from pymongo.errors import DuplicateKeyError
+
+from db import cliente, tiendas, productos, ventas, movimiento, soportaTransacciones
+from seguridad import tiendaActual
 
 
 enrutadorAlmacen = APIRouter()
@@ -18,10 +18,26 @@ class ModeloTasa(BaseModel):
 
 class ModeloProducto(BaseModel):
     codigo: str = ""
-    nombre: str
+    nombre: str = Field(min_length=1)
     costoUsd: float = Field(ge=0, allow_inf_nan=False)
     precioUsd: float = Field(ge=0, allow_inf_nan=False)
     stock: int = Field(default=0, ge=0)
+
+    @field_validator("nombre", mode="before")
+    @classmethod
+    def limpiarNombre(cls, valor):
+        return valor.strip() if isinstance(valor, str) else valor
+
+
+class ModeloEditarProducto(BaseModel):
+    nombre: str | None = Field(default=None, min_length=1)
+    costoUsd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    precioUsd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @field_validator("nombre", mode="before")
+    @classmethod
+    def limpiarNombre(cls, valor):
+        return valor.strip() if isinstance(valor, str) else valor
 
 
 class ModeloEntradaMercancia(BaseModel):
@@ -90,10 +106,19 @@ async def registrarProducto(
     codigoFinal = entrada.codigo.strip() if entrada.codigo else ""
 
     if not codigoFinal:
-        totalProductos = await productos.count_documents({
-            "idTienda": idTienda,
-        })
-        correlativo = totalProductos + 1
+        maxCorrelativo = 0
+        cursorCodigos = productos.find(
+            {"idTienda": idTienda},
+            {"codigo": 1, "_id": 0},
+        )
+        async for doc in cursorCodigos:
+            cod = str(doc.get("codigo", ""))
+            if cod.isdigit():
+                num = int(cod)
+                if num > maxCorrelativo:
+                    maxCorrelativo = num
+
+        correlativo = maxCorrelativo + 1
         codigoFinal = f"{correlativo:05d}"
 
         while await productos.find_one({
@@ -145,6 +170,89 @@ async def registrarProducto(
         "precioBs": precioBs,
         "stock": int(entrada.stock),
         "vendidos": 0,
+    }
+
+
+@enrutadorAlmacen.patch("/productos/{codigo}")
+async def editarProducto(
+    codigo: str,
+    entrada: ModeloEditarProducto,
+    tiendaSesion: dict = Depends(tiendaActual),
+):
+    idTienda = tiendaSesion.get("idTienda")
+    tasaDia = float(tiendaSesion.get("tasa", 40.0))
+    codigoLimpio = codigo.strip()
+
+    cambios = {}
+    if entrada.nombre is not None:
+        cambios["nombre"] = entrada.nombre
+    if entrada.costoUsd is not None:
+        cambios["costoUsd"] = float(entrada.costoUsd)
+    if entrada.precioUsd is not None:
+        cambios["precioUsd"] = float(entrada.precioUsd)
+
+    if not cambios:
+        raise HTTPException(400, "No se enviaron campos para actualizar")
+
+    actualizado = await productos.find_one_and_update(
+        {"idTienda": idTienda, "codigo": codigoLimpio},
+        {"$set": cambios},
+        return_document=ReturnDocument.AFTER,
+    )
+
+    if not actualizado:
+        raise HTTPException(404, "Producto no encontrado")
+
+    costoUsd = float(actualizado.get("costoUsd", 0.0))
+    precioUsd = float(actualizado.get("precioUsd", 0.0))
+    precioBs = round(precioUsd * tasaDia, 2)
+
+    return {
+        "codigo": actualizado.get("codigo", ""),
+        "nombre": actualizado.get("nombre", ""),
+        "costoUsd": costoUsd,
+        "precioUsd": precioUsd,
+        "precioBs": precioBs,
+        "stock": int(actualizado.get("stock", 0)),
+        "vendidos": int(actualizado.get("vendidos", 0)),
+    }
+
+
+@enrutadorAlmacen.delete("/productos/{codigo}")
+async def eliminarProducto(
+    codigo: str,
+    tiendaSesion: dict = Depends(tiendaActual),
+):
+    idTienda = tiendaSesion.get("idTienda")
+    codigoLimpio = codigo.strip()
+
+    producto = await productos.find_one({
+        "idTienda": idTienda,
+        "codigo": codigoLimpio,
+    })
+
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+
+    tieneVentas = await ventas.find_one({
+        "idTienda": idTienda,
+        "items.codigo": codigoLimpio,
+    })
+
+    if tieneVentas or int(producto.get("vendidos", 0)) > 0:
+        raise HTTPException(
+            400,
+            "No se puede eliminar un producto que ya tiene ventas registradas",
+        )
+
+    await productos.delete_one({
+        "idTienda": idTienda,
+        "codigo": codigoLimpio,
+    })
+
+    return {
+        "mensaje": "Producto eliminado correctamente",
+        "codigo": codigoLimpio,
     }
 
 

@@ -1,8 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
+from bson import ObjectId
+from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from pymongo import ReturnDocument
 
 from db import cliente, productos, ventas, movimiento, cierre, soportaTransacciones
 from seguridad import tiendaActual
@@ -19,6 +22,23 @@ class ModeloArticuloVenta(BaseModel):
 class ModeloCobrar(BaseModel):
     items: list[ModeloArticuloVenta]
     monedaPago: Literal["Bs", "USD"]
+
+
+def _rangoHoyVenezuela() -> tuple[str, datetime, datetime]:
+    zonaVenezuela = timezone(timedelta(hours=-4))
+    ahoraLocal = datetime.now(zonaVenezuela)
+    inicioLocal = ahoraLocal.replace(
+        hour=0,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+    finLocal = inicioLocal + timedelta(days=1)
+    return (
+        inicioLocal.date().isoformat(),
+        inicioLocal.astimezone(timezone.utc),
+        finLocal.astimezone(timezone.utc),
+    )
 
 
 async def _revertirCobroStandalone(
@@ -186,12 +206,13 @@ async def cobrarVenta(
                 "fecha": fechaVenta,
             }
 
-            await ventas.insert_one(
+            resultadoVenta = await ventas.insert_one(
                 registroVenta,
                 session=sesion,
             )
 
             return {
+                "idVenta": str(resultadoVenta.inserted_id),
                 "mensaje": "Cobro exitoso",
                 "totalUsd": totalUsd,
                 "totalBs": totalBs,
@@ -216,27 +237,149 @@ async def cobrarVenta(
     return await ejecutarCobro(None)
 
 
+@enrutadorCaja.get("/ventas/hoy")
+async def listarVentasHoy(
+    tiendaSesion: dict = Depends(tiendaActual),
+):
+    idTienda = tiendaSesion.get("idTienda")
+    _, inicioUTC, finUTC = _rangoHoyVenezuela()
+    zonaVenezuela = timezone(timedelta(hours=-4))
+
+    cursor = ventas.find({
+        "idTienda": idTienda,
+        "fecha": {
+            "$gte": inicioUTC,
+            "$lt": finUTC,
+        },
+    }).sort("fecha", -1)
+
+    listaVentas = []
+    async for doc in cursor:
+        fechaUtc = doc.get("fecha")
+        horaLocal = ""
+        if isinstance(fechaUtc, datetime):
+            if fechaUtc.tzinfo is None:
+                fechaUtc = fechaUtc.replace(tzinfo=timezone.utc)
+            horaLocal = fechaUtc.astimezone(zonaVenezuela).strftime("%H:%M")
+
+        listaVentas.append({
+            "idVenta": str(doc.get("_id")),
+            "hora": horaLocal,
+            "monedaPago": doc.get("monedaPago", "Bs"),
+            "montoPagado": float(doc.get("montoPagado", 0.0)),
+            "totalUsd": float(doc.get("totalUsd", 0.0)),
+            "totalBs": float(doc.get("totalBs", 0.0)),
+            "items": doc.get("items", []),
+        })
+
+    return listaVentas
+
+
+@enrutadorCaja.delete("/ventas/{idVenta}")
+async def anularVenta(
+    idVenta: str,
+    tiendaSesion: dict = Depends(tiendaActual),
+):
+    idTienda = tiendaSesion.get("idTienda")
+
+    try:
+        objectId = ObjectId(idVenta.strip())
+    except InvalidId:
+        raise HTTPException(400, "Identificador de venta invalido")
+
+    fechaAnulacion = datetime.now(timezone.utc)
+
+    async def ejecutarAnulacion(sesion=None):
+        venta = await ventas.find_one(
+            {"_id": objectId, "idTienda": idTienda},
+            session=sesion,
+        )
+        if not venta:
+            raise HTTPException(404, "Venta no encontrada")
+
+        items = venta.get("items", [])
+        devueltos = []
+        idsMovimientos = []
+
+        try:
+            for item in items:
+                codigo = item.get("codigo", "")
+                cantidad = int(item.get("cantidad", 0))
+                if not codigo or cantidad <= 0:
+                    continue
+
+                productoActual = await productos.find_one_and_update(
+                    {"idTienda": idTienda, "codigo": codigo},
+                    {
+                        "$inc": {
+                            "stock": cantidad,
+                            "vendidos": -cantidad,
+                        }
+                    },
+                    return_document=ReturnDocument.AFTER,
+                    session=sesion,
+                )
+
+                if productoActual:
+                    stockNuevo = int(productoActual.get("stock", 0))
+                    stockAnterior = stockNuevo - cantidad
+                    devueltos.append({"codigo": codigo, "cantidad": cantidad})
+
+                    resMov = await movimiento.insert_one(
+                        {
+                            "idTienda": idTienda,
+                            "codigo": codigo,
+                            "tipo": "anulacion",
+                            "cantidad": cantidad,
+                            "stockAnterior": stockAnterior,
+                            "stockNuevo": stockNuevo,
+                            "fecha": fechaAnulacion,
+                        },
+                        session=sesion,
+                    )
+                    idsMovimientos.append(resMov.inserted_id)
+
+            await ventas.delete_one(
+                {"_id": objectId, "idTienda": idTienda},
+                session=sesion,
+            )
+
+            return {
+                "mensaje": "Venta anulada y stock restaurado",
+                "idVenta": idVenta,
+            }
+        except Exception:
+            if sesion is None:
+                for dato in devueltos:
+                    await productos.update_one(
+                        {"idTienda": idTienda, "codigo": dato["codigo"]},
+                        {
+                            "$inc": {
+                                "stock": -dato["cantidad"],
+                                "vendidos": dato["cantidad"],
+                            }
+                        },
+                    )
+                if idsMovimientos:
+                    await movimiento.delete_many({"_id": {"$in": idsMovimientos}})
+            raise
+
+    if await soportaTransacciones():
+        async with await cliente.start_session() as sesion:
+            return await sesion.with_transaction(ejecutarAnulacion)
+
+    return await ejecutarAnulacion(None)
+
+
 @enrutadorCaja.get("/cierre/resumen")
 async def consultarResumenCierre(
     tiendaSesion: dict = Depends(tiendaActual),
 ):
     idTienda = tiendaSesion.get("idTienda")
-    zonaVenezuela = timezone(timedelta(hours=-4))
-
-    ahoraLocal = datetime.now(zonaVenezuela)
-    inicioLocal = ahoraLocal.replace(
-        hour=0,
-        minute=0,
-        second=0,
-        microsecond=0,
-    )
-    finLocal = inicioLocal + timedelta(days=1)
-
-    inicioUTC = inicioLocal.astimezone(timezone.utc)
-    finUTC = finLocal.astimezone(timezone.utc)
+    fechaDia, inicioUTC, finUTC = _rangoHoyVenezuela()
 
     resumen = {
-        "fecha": inicioLocal.date().isoformat(),
+        "fecha": fechaDia,
         "cantidadVentas": 0,
         "Bs": {
             "cantidadVentas": 0,
@@ -309,11 +452,7 @@ async def guardarCierre(
     resumen = await consultarResumenCierre(tiendaSesion)
     fechaGuardado = datetime.now(timezone.utc)
 
-    # La aplicacion usa una caja principal por tienda, salvo que la sesion
-    # indique explicitamente otro identificador de caja.
     idCaja = str(tiendaSesion.get("idCaja") or f"{idTienda}_principal")
-
-    # Un mismo ID por tienda y fecha evita duplicar el cierre diario.
     idCierre = f"{idTienda}_{resumen['fecha']}"
 
     ventasUsd = round(
@@ -361,6 +500,7 @@ async def guardarCierre(
         "cierre": documentoCierre,
     }
 
+
 @enrutadorCaja.get("/cierre/historial")
 async def consultarHistorialCierres(
     tiendaSesion: dict = Depends(tiendaActual),
@@ -381,6 +521,7 @@ async def consultarHistorialCierres(
     )
 
     return await cursor.to_list(length=limite)
+
 
 @enrutadorCaja.get("/cuaderno")
 async def consultarCuaderno(
