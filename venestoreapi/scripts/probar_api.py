@@ -122,7 +122,11 @@ def ejecutar(pedir, correo, clave, mostrar=print):
         paso("Anular otra vez es rechazado (no duplica stock)", codigo == 400, f"HTTP {codigo}")
     except Fallo:
         pass
-    except Exception as error:  # red, JSON, etc.
+    except urllib.error.URLError:
+        mostrar("  [FALLA] No se pudo conectar a la API. Esta corriendo? "
+                "(uvicorn main:app) y la direccion es la correcta?")
+        resultados.append(("sin conexion con la API", False))
+    except Exception as error:  # JSON, etc.
         mostrar(f"  [FALLA] Error inesperado: {type(error).__name__}")
         resultados.append(("error inesperado", False))
     finally:
