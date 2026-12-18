@@ -46,6 +46,13 @@ def pedir_http(base):
     return pedir
 
 
+def _detalle(respuesta):
+    """Texto de error de la API (nunca lleva claves)."""
+    if isinstance(respuesta, dict) and isinstance(respuesta.get("detail"), str):
+        return respuesta["detail"]
+    return ""
+
+
 def ejecutar(pedir, correo, clave, mostrar=print):
     """Devuelve (pasos_ok, lista_de_fallos). `pedir` hace la peticion HTTP."""
     resultados = []
@@ -64,11 +71,11 @@ def ejecutar(pedir, correo, clave, mostrar=print):
              codigo == 200 and (r or {}).get("baseDatos") == "ok", f"HTTP {codigo}")
 
         codigo, r = pedir("POST", "/login", {"correo": correo, "clave": clave})
-        paso("Login del master", codigo == 200, f"HTTP {codigo}")
+        paso("Login del master", codigo == 200, f"HTTP {codigo} {_detalle(r)}")
         master = r["token"]
 
         codigo, r = pedir("POST", "/master/demo", token=master)
-        paso("Abrir la tienda demo", codigo == 200, f"HTTP {codigo}")
+        paso("Abrir la tienda demo", codigo == 200, f"HTTP {codigo} {_detalle(r)}")
         token = r["token"]
 
         # Por si una prueba anterior quedo a medias.
