@@ -10,7 +10,16 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from pymongo.errors import DuplicateKeyError
 from limites import limitarSolicitud
 
-from db import tiendas
+from db import (
+    cliente,
+    tiendas,
+    productos,
+    ventas,
+    movimiento,
+    cierre,
+    caja,
+    soportaTransacciones,
+)
 from seguridad import (
     LARGO_MAXIMO_CLAVE_BYTES,
     crearToken,
@@ -62,6 +71,10 @@ class ModeloLogin(BaseModel):
     @classmethod
     def limpiarCorreo(cls, valor):
         return normalizarCorreo(valor)
+
+
+class ModeloEliminarCuenta(BaseModel):
+    clave: str = Field(min_length=1, max_length=256)
 
 
 class ModeloRegistro(BaseModel):
@@ -406,3 +419,46 @@ async def cambiarEstadoTienda(
         "idTienda": idTienda,
         "estado": entrada.estado,
     }
+
+
+@enrutadorAuth.post("/cuenta/eliminar")
+async def eliminarCuenta(
+    entrada: ModeloEliminarCuenta,
+    request: Request,
+    tiendaSesion: dict = Depends(tiendaActual),
+):
+    """Borra la cuenta de la tienda y TODOS sus datos (lo exigen las tiendas
+    de apps). Pide la clave para confirmar; no se puede deshacer."""
+    idTienda = tiendaSesion.get("idTienda", "")
+
+    if tiendaSesion.get("rol") == "master" or idTienda in ("", "demo"):
+        raise HTTPException(
+            403,
+            "Esta cuenta no se puede eliminar",
+        )
+
+    await limitarSolicitud(
+        request,
+        "eliminar-cuenta",
+        5,
+        900,
+        identidad=idTienda,
+    )
+
+    if not verificarClave(entrada.clave, tiendaSesion.get("clave", "")):
+        raise HTTPException(403, "Clave incorrecta")
+
+    async def borrarTodo(sesion=None):
+        # La tienda se borra al final: si algo falla a medias (sin
+        # transacciones) la cuenta sigue existiendo y se puede reintentar.
+        for coleccion in (productos, ventas, movimiento, cierre, caja):
+            await coleccion.delete_many({"idTienda": idTienda}, session=sesion)
+        await tiendas.delete_one({"idTienda": idTienda}, session=sesion)
+
+    if await soportaTransacciones():
+        async with await cliente.start_session() as sesion:
+            await sesion.with_transaction(borrarTodo)
+    else:
+        await borrarTodo(None)
+
+    return {"mensaje": "Cuenta eliminada"}

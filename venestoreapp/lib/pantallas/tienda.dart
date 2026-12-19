@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
 import 'caja.dart';
 import 'almacen.dart';
@@ -50,6 +51,17 @@ class EstadoPantallaTienda extends State<PantallaTienda> {
               );
             },
           ),
+          PopupMenuButton<String>(
+            onSelected: (valor) {
+              if (valor == 'eliminar') abrirEliminarCuenta(context, sesion);
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'eliminar',
+                child: Text('Eliminar mi cuenta'),
+              ),
+            ],
+          ),
         ],
       ),
       body: vistas[indicePestana],
@@ -69,6 +81,90 @@ class EstadoPantallaTienda extends State<PantallaTienda> {
             label: 'Almacén y Cuaderno',
           ),
         ],
+      ),
+    );
+  }
+
+  void abrirEliminarCuenta(BuildContext context, EstadoSesion sesion) {
+    final controlClave = TextEditingController();
+    final navegador = Navigator.of(context);
+    String? error;
+    bool eliminando = false;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setEstado) => AlertDialog(
+          title: const Text('Eliminar mi cuenta'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Se borrarán para siempre tu tienda, tus productos, tus '
+                'ventas y tus cierres. Esta acción no se puede deshacer.',
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: controlClave,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Escribe tu clave para confirmar',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Text(error!, style: const TextStyle(color: Colors.redAccent)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: eliminando ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+              onPressed: eliminando
+                  ? null
+                  : () async {
+                      if (controlClave.text.isEmpty) {
+                        setEstado(() => error = 'Escribe tu clave');
+                        return;
+                      }
+
+                      setEstado(() {
+                        eliminando = true;
+                        error = null;
+                      });
+
+                      try {
+                        await sesion.eliminarCuenta(controlClave.text);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        navegador.pushAndRemoveUntil(
+                          MaterialPageRoute(
+                            builder: (_) => const PantallaLogin(),
+                          ),
+                          (_) => false,
+                        );
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setEstado(() {
+                            eliminando = false;
+                            error = mensajeDeError(
+                              e,
+                              'No se pudo eliminar la cuenta',
+                            );
+                          });
+                        }
+                      }
+                    },
+              child: const Text('Eliminar para siempre'),
+            ),
+          ],
+        ),
       ),
     );
   }

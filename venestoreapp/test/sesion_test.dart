@@ -164,4 +164,32 @@ void main() {
     expect(adaptador.solicitudes.first.method, 'DELETE');
     expect(adaptador.solicitudes.first.path, '/productos/00001');
   });
+
+  test('eliminar cuenta envía la clave y cierra la sesión', () async {
+    almacenamiento.data['token'] = 'token-prueba';
+    final adaptador = AdaptadorHttpFalso(200, {'mensaje': 'Cuenta eliminada'});
+    Api.cliente.httpClientAdapter = adaptador;
+    final sesion = EstadoSesion()
+      ..token = 'token-prueba'
+      ..idTienda = 'tienda-1';
+
+    await sesion.eliminarCuenta('  MiClave123 ');
+
+    final peticion = adaptador.solicitudes.first;
+    expect(peticion.method, 'POST');
+    expect(peticion.path, '/cuenta/eliminar');
+    expect(peticion.data, {'clave': 'MiClave123'});
+    expect(sesion.token, isEmpty);
+    expect(almacenamiento.data.containsKey('token'), isFalse);
+  });
+
+  test('si la API rechaza la clave, la sesión no se cierra', () async {
+    Api.cliente.httpClientAdapter =
+        AdaptadorHttpFalso(403, {'detail': 'Clave incorrecta'});
+    final sesion = EstadoSesion()..token = 'token-prueba';
+
+    await expectLater(sesion.eliminarCuenta('mala'), throwsA(isA<DioException>()));
+
+    expect(sesion.token, 'token-prueba');
+  });
 }

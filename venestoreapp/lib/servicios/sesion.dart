@@ -66,6 +66,17 @@ class EstadoSesion extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Borra la cuenta y todos sus datos en el servidor (no se puede deshacer)
+  /// y cierra la sesión. Si la clave es incorrecta lanza el error de la API.
+  Future<void> eliminarCuenta(String clave) async {
+    await Api.cliente.post(
+      '/cuenta/eliminar',
+      data: {'clave': clave.trim()},
+    );
+
+    await cerrarSesion();
+  }
+
   Future<void> iniciarSesion(String correo, String clave) async {
     final respuesta = await Api.cliente.post(
       '/login',
