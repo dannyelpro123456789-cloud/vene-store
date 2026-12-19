@@ -38,6 +38,7 @@ dependencies:
   provider: ^6.1.5+1
   dio: ^5.11.1
   flutter_secure_storage: ^11.2.0
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:

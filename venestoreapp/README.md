@@ -70,3 +70,20 @@ Gradle requiere ese archivo para `assembleRelease` o `bundleRelease`. No subas l
 El identificador actual de Android/iOS es `com.venestore.app.venestoreapp`. Confirma que sea el definitivo y que este disponible bajo tu cuenta antes de publicar; cambiarlo despues crea otra aplicacion para las tiendas.
 
 Antes de publicar tambien hacen falta los datos de las cuentas de Play Console/App Store Connect, ficha de la app, politica de privacidad, declaraciones de datos/permisos, capturas e iconos finales. La firma iOS debe completarse con Xcode y el equipo Apple correspondiente.
+
+## Modo sin conexión
+
+La caja sigue funcionando sin internet:
+
+- La app guarda en el teléfono una copia de los productos y el último perfil
+  de sesión (`shared_preferences`), así que abre y vende sin señal.
+- Si un cobro falla por falta de conexión, la venta queda guardada en el
+  teléfono (con un `idLocal` único y su fecha real) y se ve un aviso
+  "N ventas por enviar" arriba de la caja.
+- Cada 30 segundos, y al abrir la tienda, la app intenta enviarlas. El servidor
+  no las duplica aunque lleguen dos veces (`idLocal`), les conserva su fecha y
+  actualiza el cierre de ese día si ya estaba guardado.
+- Si dos teléfonos vendieron lo mismo sin conexión, el stock puede quedar en
+  negativo: la venta ya ocurrió, así que se registra y el stock lo refleja.
+- Editar productos, cambiar la tasa, anular ventas y ver el cierre sí necesitan
+  conexión.

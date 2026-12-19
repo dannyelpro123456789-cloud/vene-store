@@ -23,8 +23,8 @@ class EstadoPantallaTienda extends State<PantallaTienda> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final sesion = context.read<EstadoSesion>();
-      sesion.cargarProductos();
-      sesion.cargarCuaderno();
+      sesion.cargarInicio();
+      sesion.iniciarSincronizacionAutomatica();
     });
   }
 
@@ -46,6 +46,30 @@ class EstadoPantallaTienda extends State<PantallaTienda> {
             icon: const Icon(Icons.logout),
             onPressed: () async {
               final navegador = Navigator.of(context);
+              if (sesion.ventasPendientes.isNotEmpty) {
+                final seguir = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Hay ventas por enviar'),
+                    content: Text(
+                      'Tienes ${sesion.ventasPendientes.length} venta(s) '
+                      'guardadas sin conexión. No se pierden: se enviarán '
+                      'cuando vuelvas a entrar con internet.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Quedarme'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Cerrar sesión'),
+                      ),
+                    ],
+                  ),
+                );
+                if (seguir != true) return;
+              }
               await sesion.cerrarSesion();
               navegador.pushReplacement(
                 MaterialPageRoute(builder: (_) => const PantallaLogin()),

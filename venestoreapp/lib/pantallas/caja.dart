@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
+import 'pendientes.dart';
 
 class PantallaCaja extends StatefulWidget {
   const PantallaCaja({super.key});
@@ -108,11 +109,12 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
     final totalBs = ((comprobante['totalBs'] ?? 0) as num).toDouble();
     final montoPagado = ((comprobante['montoPagado'] ?? 0) as num).toDouble();
     final moneda = comprobante['monedaPago']?.toString() ?? monedaPago;
+    final pendiente = comprobante['pendiente'] == true;
 
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Venta completada'),
+        title: Text(pendiente ? 'Venta guardada sin conexión' : 'Venta completada'),
         content: SizedBox(
           width: 360,
           child: SingleChildScrollView(
@@ -138,6 +140,13 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
                   '${montoPagado.toStringAsFixed(2)}',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
+                if (pendiente) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'No hay conexión: la venta quedó guardada en el teléfono '
+                    'y se enviará sola cuando vuelva internet.',
+                  ),
+                ],
               ],
             ),
           ),
@@ -171,8 +180,48 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
         monedaPago == 'Bs' ? sesion.totalBs : sesion.totalUsd;
     final simboloPago = monedaPago == 'Bs' ? 'Bs.' : r'$';
 
+    final porEnviar = sesion.ventasPendientes.length;
+    final textoPendientes = porEnviar == 1
+        ? '1 venta por enviar'
+        : '$porEnviar ventas por enviar';
+    final textoConexion = sesion.sinConexion
+        ? (porEnviar > 0
+              ? 'Sin conexión · $textoPendientes'
+              : 'Sin conexión: las ventas se guardan en el teléfono')
+        : (sesion.sincronizando ? 'Enviando ventas...' : textoPendientes);
+
     return Column(
       children: [
+        if (sesion.sinConexion || porEnviar > 0)
+          Material(
+            color: esquema.tertiaryContainer,
+            child: InkWell(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const PantallaPendientes()),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(
+                      sesion.sinConexion ? Icons.cloud_off : Icons.sync,
+                      size: 20,
+                      color: esquema.onTertiaryContainer,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        textoConexion,
+                        style: TextStyle(color: esquema.onTertiaryContainer),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, color: esquema.onTertiaryContainer),
+                  ],
+                ),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
