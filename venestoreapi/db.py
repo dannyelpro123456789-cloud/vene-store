@@ -188,6 +188,12 @@ async def asegurarIndices():
         unique=True,
     )
     await ventas.create_index([("idTienda", 1), ("fecha", -1)])
+    # Un mismo cobro enviado dos veces (idLocal) no se registra dos veces.
+    await ventas.create_index(
+        [("idTienda", 1), ("idLocal", 1)],
+        unique=True,
+        partialFilterExpression={"idLocal": {"$type": "string"}},
+    )
     await movimiento.create_index([("idTienda", 1), ("fecha", -1)])
     await cierre.create_index([("idTienda", 1), ("fecha", -1)])
     await caja.create_index([("idTienda", 1), ("fechaApertura", -1)])

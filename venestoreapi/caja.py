@@ -6,6 +6,7 @@ from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from db import cliente, productos, ventas, movimiento, cierre, soportaTransacciones
 from seguridad import tiendaActual
@@ -24,9 +25,28 @@ class ModeloArticuloVenta(BaseModel):
     cantidad: int = Field(gt=0)
 
 
+# Una venta hecha sin conexion puede enviarse hasta 7 dias despues; pasado ese
+# tiempo se registra con la fecha del envio.
+MAX_DIAS_VENTA_SIN_CONEXION = 7
+ZONA_VENEZUELA = timezone(timedelta(hours=-4))
+
+
 class ModeloCobrar(BaseModel):
     items: list[ModeloArticuloVenta]
     monedaPago: Literal["Bs", "USD"]
+    # idLocal lo genera la app para cada venta: si el mismo cobro llega dos
+    # veces (por ejemplo, se perdio la respuesta), no se registra dos veces.
+    idLocal: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
+    # Solo para ventas guardadas sin conexion y enviadas despues: la venta ya
+    # ocurrio, asi que conserva su fecha real y se registra aunque el stock
+    # haya cambiado desde entonces (el stock puede quedar en negativo y se avisa).
+    sincronizada: bool = False
+    fechaLocal: datetime | None = None
 
 
 def _rangoHoyVenezuela() -> tuple[str, datetime, datetime]:
@@ -44,6 +64,49 @@ def _rangoHoyVenezuela() -> tuple[str, datetime, datetime]:
         inicioLocal.astimezone(timezone.utc),
         finLocal.astimezone(timezone.utc),
     )
+
+
+def _rangoDeDia(fechaDia: str) -> tuple[str, datetime, datetime]:
+    """Inicio y fin (en UTC) de un dia calendario de Venezuela (AAAA-MM-DD)."""
+    dia = datetime.strptime(fechaDia, "%Y-%m-%d")
+    inicioLocal = dia.replace(tzinfo=ZONA_VENEZUELA)
+    finLocal = inicioLocal + timedelta(days=1)
+    return (
+        fechaDia,
+        inicioLocal.astimezone(timezone.utc),
+        finLocal.astimezone(timezone.utc),
+    )
+
+
+def _fechaDeVenta(entrada: "ModeloCobrar", ahora: datetime) -> datetime:
+    """Fecha con la que se registra la venta."""
+    fecha = entrada.fechaLocal
+    if not entrada.sincronizada or fecha is None:
+        return ahora
+
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=timezone.utc)
+    fecha = fecha.astimezone(timezone.utc)
+
+    if fecha > ahora:  # reloj del telefono adelantado
+        return ahora
+    if fecha < ahora - timedelta(days=MAX_DIAS_VENTA_SIN_CONEXION):
+        return ahora
+    return fecha
+
+
+def _respuestaDeVenta(venta: dict, **extra) -> dict:
+    return {
+        "idVenta": str(venta.get("_id")),
+        "mensaje": "Cobro exitoso",
+        "totalUsd": float(venta.get("totalUsd", 0.0)),
+        "totalBs": float(venta.get("totalBs", 0.0)),
+        "gananciaUsd": float(venta.get("gananciaUsd", 0.0)),
+        "monedaPago": venta.get("monedaPago", "Bs"),
+        "montoPagado": float(venta.get("montoPagado", 0.0)),
+        "items": venta.get("items", []),
+        **extra,
+    }
 
 
 def _ventaEsDeHoy(fecha, inicioUTC: datetime, finUTC: datetime) -> bool:
@@ -88,6 +151,16 @@ async def cobrarVenta(
     if not entrada.items:
         raise HTTPException(400, "No hay productos para cobrar")
 
+    if entrada.sincronizada and not entrada.idLocal:
+        raise HTTPException(400, "Una venta sincronizada necesita idLocal")
+
+    if entrada.idLocal:
+        previa = await ventas.find_one(
+            {"idTienda": idTienda, "idLocal": entrada.idLocal},
+        )
+        if previa:
+            return _respuestaDeVenta(previa, yaRegistrada=True)
+
     cantidadesPorCodigo = {}
 
     for item in entrada.items:
@@ -103,9 +176,12 @@ async def cobrarVenta(
             cantidadesPorCodigo.get(codigo, 0) + item.cantidad
         )
 
-    fechaVenta = datetime.now(timezone.utc)
+    ahora = datetime.now(timezone.utc)
+    fechaVenta = _fechaDeVenta(entrada, ahora)
+    stockNegativo: list[str] = []
 
     async def ejecutarCobro(sesion=None):
+        stockNegativo.clear()
         productosVerificados = []
         datosParaMovimiento = []
         totalUsd = 0.0
@@ -128,7 +204,7 @@ async def cobrarVenta(
 
             stockAnterior = int(producto.get("stock", 0))
 
-            if stockAnterior < cantidad:
+            if stockAnterior < cantidad and not entrada.sincronizada:
                 raise HTTPException(
                     400,
                     f"Stock insuficiente para "
@@ -140,6 +216,8 @@ async def cobrarVenta(
             subtotalUsd = precioUsd * cantidad
             gananciaArticulo = (precioUsd - costoUsd) * cantidad
             stockNuevo = stockAnterior - cantidad
+            if stockNuevo < 0:
+                stockNegativo.append(codigo)
 
             totalUsd += subtotalUsd
             gananciaUsd += gananciaArticulo
@@ -221,6 +299,11 @@ async def cobrarVenta(
                 "montoPagado": montoPagado,
                 "fecha": fechaVenta,
             }
+            if entrada.idLocal:
+                registroVenta["idLocal"] = entrada.idLocal
+            if entrada.sincronizada:
+                registroVenta["sincronizada"] = True
+                registroVenta["registradaEn"] = ahora
 
             resultadoVenta = await ventas.insert_one(
                 registroVenta,
@@ -246,11 +329,36 @@ async def cobrarVenta(
                 )
             raise
 
-    if await soportaTransacciones():
-        async with await cliente.start_session() as sesion:
-            return await sesion.with_transaction(ejecutarCobro)
+    try:
+        if await soportaTransacciones():
+            async with await cliente.start_session() as sesion:
+                resultado = await sesion.with_transaction(ejecutarCobro)
+        else:
+            resultado = await ejecutarCobro(None)
+    except DuplicateKeyError:
+        # Dos envios del mismo cobro a la vez: gana uno y el otro devuelve
+        # esa misma venta (el stock ya se revirtio en este intento).
+        previa = (
+            await ventas.find_one(
+                {"idTienda": idTienda, "idLocal": entrada.idLocal},
+            )
+            if entrada.idLocal
+            else None
+        )
+        if not previa:
+            raise
+        return _respuestaDeVenta(previa, yaRegistrada=True)
 
-    return await ejecutarCobro(None)
+    if entrada.sincronizada:
+        resultado["stockNegativo"] = list(stockNegativo)
+        # Si el cierre de ese dia ya estaba guardado, se pone al dia.
+        diaVenta = fechaVenta.astimezone(ZONA_VENEZUELA).date().isoformat()
+        resultado["cierreActualizado"] = await _actualizarCierreSiExiste(
+            tiendaSesion,
+            diaVenta,
+        )
+
+    return resultado
 
 
 @enrutadorCaja.get("/ventas/hoy")
@@ -417,7 +525,15 @@ async def consultarResumenCierre(
 ):
     idTienda = tiendaSesion.get("idTienda")
     fechaDia, inicioUTC, finUTC = _rangoHoyVenezuela()
+    return await _resumenDelDia(idTienda, fechaDia, inicioUTC, finUTC)
 
+
+async def _resumenDelDia(
+    idTienda: str,
+    fechaDia: str,
+    inicioUTC: datetime,
+    finUTC: datetime,
+) -> dict:
     resumen = {
         "fecha": fechaDia,
         "cantidadVentas": 0,
@@ -481,19 +597,26 @@ async def consultarResumenCierre(
     return resumen
 
 
-async def _actualizarCierreSiExiste(tiendaSesion: dict) -> bool:
-    """Recalcula el cierre de hoy si ya estaba guardado.
+async def _actualizarCierreSiExiste(
+    tiendaSesion: dict,
+    fechaDia: str | None = None,
+) -> bool:
+    """Recalcula el cierre de un dia (por defecto hoy) si ya estaba guardado.
 
-    Asi un cierre guardado no queda con totales de una venta anulada despues.
-    La venta ya esta anulada: si esto falla no se debe reportar error.
+    Asi un cierre guardado no queda con totales de una venta anulada o
+    sincronizada despues. La venta ya esta registrada: si esto falla no se
+    debe reportar error.
     """
     idTienda = tiendaSesion.get("idTienda")
-    fechaDia, _, _ = _rangoHoyVenezuela()
+    hoy, _, _ = _rangoHoyVenezuela()
 
     try:
-        if not await cierre.find_one({"_id": f"{idTienda}_{fechaDia}"}):
+        if not await cierre.find_one({"_id": f"{idTienda}_{fechaDia or hoy}"}):
             return False
-        await guardarCierre(tiendaSesion)
+        if fechaDia is None or fechaDia == hoy:
+            await guardarCierre(tiendaSesion)
+        else:
+            await _guardarCierreDeDia(tiendaSesion, *_rangoDeDia(fechaDia))
         return True
     except Exception:
         return False
@@ -508,7 +631,17 @@ async def guardarCierre(
     if not idTienda:
         raise HTTPException(400, "La sesion no tiene una tienda asociada")
 
-    resumen = await consultarResumenCierre(tiendaSesion)
+    return await _guardarCierreDeDia(tiendaSesion, *_rangoHoyVenezuela())
+
+
+async def _guardarCierreDeDia(
+    tiendaSesion: dict,
+    fechaDia: str,
+    inicioUTC: datetime,
+    finUTC: datetime,
+) -> dict:
+    idTienda = tiendaSesion.get("idTienda")
+    resumen = await _resumenDelDia(idTienda, fechaDia, inicioUTC, finUTC)
     fechaGuardado = datetime.now(timezone.utc)
 
     idCaja = str(tiendaSesion.get("idCaja") or f"{idTienda}_principal")
