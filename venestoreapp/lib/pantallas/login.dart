@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
 import 'master.dart';
+import 'politica.dart';
 import 'tienda.dart';
 
 class PantallaLogin extends StatefulWidget {
@@ -70,6 +71,13 @@ class EstadoPantallaLogin extends State<PantallaLogin> {
       return 'La contraseña es demasiado larga';
     }
     return null;
+  }
+
+  void abrirPolitica() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const PantallaPolitica()),
+    );
   }
 
   void abrirRegistro() {
@@ -151,7 +159,15 @@ class EstadoPantallaLogin extends State<PantallaLogin> {
                     style: TextStyle(color: Theme.of(ctx).colorScheme.error),
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: abrirPolitica,
+                  child: const Text(
+                    'Al registrarte aceptas la Política de privacidad (ver)',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
                   height: 48,
@@ -318,6 +334,10 @@ class EstadoPantallaLogin extends State<PantallaLogin> {
                     TextButton(
                       onPressed: abrirRegistro,
                       child: const Text('¿Eres bodega nueva? Regístrate aquí'),
+                    ),
+                    TextButton(
+                      onPressed: abrirPolitica,
+                      child: const Text('Política de privacidad'),
                     ),
                   ],
                 ),

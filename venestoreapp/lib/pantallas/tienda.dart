@@ -6,6 +6,7 @@ import '../servicios/sesion.dart';
 import 'caja.dart';
 import 'almacen.dart';
 import 'login.dart';
+import 'politica.dart';
 
 class PantallaTienda extends StatefulWidget {
   const PantallaTienda({super.key});
@@ -53,9 +54,19 @@ class EstadoPantallaTienda extends State<PantallaTienda> {
           ),
           PopupMenuButton<String>(
             onSelected: (valor) {
+              if (valor == 'politica') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PantallaPolitica()),
+                );
+              }
               if (valor == 'eliminar') abrirEliminarCuenta(context, sesion);
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'politica',
+                child: Text('Política de privacidad'),
+              ),
               PopupMenuItem(
                 value: 'eliminar',
                 child: Text('Eliminar mi cuenta'),
