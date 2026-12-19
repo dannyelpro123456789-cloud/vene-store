@@ -1,12 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'servicios/api.dart';
 import 'servicios/sesion.dart';
 import 'pantallas/login.dart';
 import 'pantallas/master.dart';
 import 'pantallas/tienda.dart';
 
 void main() {
+  final problema = Api.problemaDeConfiguracion();
+  if (problema != null) {
+    runApp(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(problema, textAlign: TextAlign.center),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+
   runApp(
     ChangeNotifierProvider(
       create: (_) => EstadoSesion(),

@@ -598,13 +598,19 @@ async def consultarCuaderno(
         vendidos = int(producto.get("vendidos", 0))
         inversionUsd += costo * (stock + vendidos)
 
-    ventasUsd = 0.0
-    gananciaUsd = 0.0
-    cursorVentas = ventas.find({"idTienda": idTienda, **FILTRO_VENTA_VIGENTE})
+    # La base suma las ventas; asi no se leen todas las de la historia en
+    # cada consulta (el cuaderno se pide despues de cada cobro).
+    totales = await ventas.aggregate([
+        {"$match": {"idTienda": idTienda, **FILTRO_VENTA_VIGENTE}},
+        {"$group": {
+            "_id": None,
+            "ventasUsd": {"$sum": "$totalUsd"},
+            "gananciaUsd": {"$sum": "$gananciaUsd"},
+        }},
+    ]).to_list(length=1)
 
-    async for venta in cursorVentas:
-        ventasUsd += float(venta.get("totalUsd", 0.0))
-        gananciaUsd += float(venta.get("gananciaUsd", 0.0))
+    ventasUsd = float(totales[0]["ventasUsd"]) if totales else 0.0
+    gananciaUsd = float(totales[0]["gananciaUsd"]) if totales else 0.0
 
     inversionUsd = round(inversionUsd, 2)
     ventasUsd = round(ventasUsd, 2)
