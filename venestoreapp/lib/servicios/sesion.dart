@@ -11,6 +11,8 @@ import 'errores.dart';
 
 class EstadoSesion extends ChangeNotifier {
   String token = '';
+  // Token del master mientras está dentro de Bodega Demo (para poder volver).
+  String tokenMasterRespaldo = '';
   String rol = '';
   String nombreTienda = '';
   String idTienda = '';
@@ -30,6 +32,7 @@ class EstadoSesion extends ChangeNotifier {
   /// Ventas hechas sin conexión que todavía no llegaron al servidor.
   List<Map<String, dynamic>> ventasPendientes = [];
   bool sinConexion = false;
+  bool get enModoDemo => tokenMasterRespaldo.isNotEmpty;
   bool sincronizando = false;
   Timer? _temporizador;
   final Random _azar = Random.secure();
@@ -101,6 +104,7 @@ class EstadoSesion extends ChangeNotifier {
     ventasPendientes = [];
     sinConexion = false;
     token = '';
+    tokenMasterRespaldo = '';
     rol = '';
     nombreTienda = '';
     idTienda = '';
@@ -144,15 +148,43 @@ class EstadoSesion extends ChangeNotifier {
     );
 
     final datos = Map<String, dynamic>.from(respuesta.data as Map);
+    tokenMasterRespaldo = '';
     await guardarSesion(datos);
   }
 
   /// El master abre la tienda demo: la API le entrega una sesión de la demo,
-  /// así la app no necesita conocer ninguna contraseña.
+  /// y se guarda el token master para poder volver sin iniciar sesión otra vez.
   Future<void> abrirModoDemo() async {
     final respuesta = await Api.cliente.post('/master/demo');
     final datos = Map<String, dynamic>.from(respuesta.data as Map);
+    tokenMasterRespaldo = token;
     await guardarSesion(datos);
+  }
+
+  /// Restaura la sesión del panel Master cuando se sale de Bodega Demo.
+  Future<void> volverAMaster() async {
+    if (tokenMasterRespaldo.isEmpty) return;
+
+    final tokenMaster = tokenMasterRespaldo;
+    tokenMasterRespaldo = '';
+    detenerSincronizacionAutomatica();
+    token = tokenMaster;
+    carrito.clear();
+    productos = [];
+    _productosBase = [];
+    cuaderno = {};
+    resumenCierre = {};
+    historialCierres = [];
+    ventasHoy = [];
+    ventasPendientes = [];
+    sinConexion = false;
+
+    await Api.almacenSeguro.write(key: 'token', value: token);
+
+    final respuesta = await Api.cliente.get('/sesion');
+    _aplicarDatosSesion(Map<String, dynamic>.from(respuesta.data as Map));
+    await AlmacenLocal.guardarPerfil(_perfilActual());
+    notifyListeners();
   }
 
   Future<void> guardarSesion(Map<String, dynamic> datos) async {
@@ -267,25 +299,31 @@ class EstadoSesion extends ChangeNotifier {
 
   Future<void> editarProducto({
     required String codigo,
-    required String nombre,
-    required double costoUsd,
-    required double precioUsd,
+    String? nombre,
+    double? costoUsd,
+    double? precioUsd,
   }) async {
-    await Api.cliente.patch(
-      '/productos/${Uri.encodeComponent(codigo)}',
-      data: {
-        'nombre': nombre.trim(),
-        'costoUsd': costoUsd,
-        'precioUsd': precioUsd,
-      },
-    );
+    final cambios = <String, dynamic>{};
+    if (nombre != null && nombre.trim().isNotEmpty) {
+      cambios['nombre'] = nombre.trim();
+    }
+    if (costoUsd != null) cambios['costoUsd'] = costoUsd;
+    if (precioUsd != null) cambios['precioUsd'] = precioUsd;
 
+    await Api.cliente.patch(
+      '/productos/${Uri.encodeComponent(codigo.trim())}',
+      data: cambios,
+    );
     await cargarProductos();
+    await cargarCuaderno();
   }
 
   Future<void> eliminarProducto(String codigo) async {
-    await Api.cliente.delete('/productos/${Uri.encodeComponent(codigo)}');
+    await Api.cliente.delete(
+      '/productos/${Uri.encodeComponent(codigo.trim())}',
+    );
     await cargarProductos();
+    await cargarCuaderno();
   }
 
   Future<void> cargarVentasHoy() async {
@@ -323,36 +361,58 @@ class EstadoSesion extends ChangeNotifier {
     await cargarProductos();
   }
 
-  void agregarAlCarrito(Map<String, dynamic> producto) {
+  /// Agrega un producto al carrito respetando el stock disponible.
+  /// Devuelve false si no hay suficiente stock para agregar una unidad más.
+  bool agregarAlCarrito(Map<String, dynamic> producto) {
+    final stockMax = ((producto['stock'] ?? 0) as num).toInt();
     final indice = carrito.indexWhere(
       (item) => item['codigo'] == producto['codigo'],
     );
 
     if (indice >= 0) {
-      carrito[indice]['cantidad'] =
-          (carrito[indice]['cantidad'] as int) + 1;
+      final actual = carrito[indice]['cantidad'] as int;
+      if (stockMax > 0 && actual >= stockMax) {
+        return false;
+      }
+      carrito[indice]['cantidad'] = actual + 1;
+      carrito[indice]['stockMax'] = stockMax;
     } else {
+      if (stockMax <= 0) {
+        return false;
+      }
       carrito.add({
         'codigo': producto['codigo'],
         'nombre': producto['nombre'],
         'precioUsd': (producto['precioUsd'] as num).toDouble(),
         'cantidad': 1,
+        'stockMax': stockMax,
       });
     }
 
     notifyListeners();
+    return true;
   }
 
-  void cambiarCantidad(String codigo, int cantidad) {
+  /// Cambia la cantidad de un producto en el carrito respetando stockMax.
+  /// Devuelve false si se intentó superar el stock disponible.
+  bool cambiarCantidad(String codigo, int cantidad) {
     final indice = carrito.indexWhere((item) => item['codigo'] == codigo);
-    if (indice < 0) return;
+    if (indice < 0) return false;
 
     if (cantidad <= 0) {
       carrito.removeAt(indice);
-    } else {
-      carrito[indice]['cantidad'] = cantidad;
+      notifyListeners();
+      return true;
     }
+
+    final stockMax = ((carrito[indice]['stockMax'] ?? 999999) as num).toInt();
+    if (cantidad > stockMax) {
+      return false;
+    }
+
+    carrito[indice]['cantidad'] = cantidad;
     notifyListeners();
+    return true;
   }
 
   void limpiarCarrito() {
@@ -603,6 +663,7 @@ class EstadoSesion extends ChangeNotifier {
   Future<void> cargarCuaderno() async {
     final respuesta = await Api.cliente.get('/cuaderno');
     cuaderno = Map<String, dynamic>.from(respuesta.data as Map);
+    tasaDia = ((cuaderno['tasaDia'] ?? tasaDia) as num).toDouble();
     notifyListeners();
   }
 

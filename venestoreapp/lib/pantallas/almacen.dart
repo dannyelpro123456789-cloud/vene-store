@@ -246,7 +246,6 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
                         costoUsd: costo,
                         precioUsd: precio,
                       );
-                      await sesion.cargarCuaderno();
                       if (ctx.mounted) Navigator.pop(ctx);
                     } catch (error) {
                       if (mounted) {
@@ -271,7 +270,6 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
 
                   try {
                     await sesion.eliminarProducto(codigo);
-                    await sesion.cargarCuaderno();
                     if (ctx.mounted) Navigator.pop(ctx);
                   } catch (error) {
                     if (mounted) {

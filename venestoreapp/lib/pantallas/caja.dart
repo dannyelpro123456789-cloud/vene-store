@@ -33,13 +33,22 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
     );
 
     if (encontrado != null) {
-      sesion.agregarAlCarrito(Map<String, dynamic>.from(encontrado));
+      final agregado = sesion.agregarAlCarrito(
+        Map<String, dynamic>.from(encontrado),
+      );
       controlBusqueda.clear();
+      if (!agregado) avisarSinStock(encontrado['nombre'].toString());
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Producto "$texto" no encontrado')),
       );
     }
+  }
+
+  void avisarSinStock(String nombre) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('No hay más stock de "$nombre"')),
+    );
   }
 
   void abrirEscaner(EstadoSesion sesion) {
@@ -296,10 +305,15 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
                               IconButton(
                                 tooltip: 'Aumentar cantidad',
                                 visualDensity: VisualDensity.compact,
-                                onPressed: () => sesion.cambiarCantidad(
-                                  item['codigo'].toString(),
-                                  (item['cantidad'] as int) + 1,
-                                ),
+                                onPressed: () {
+                                  final cambiado = sesion.cambiarCantidad(
+                                    item['codigo'].toString(),
+                                    (item['cantidad'] as int) + 1,
+                                  );
+                                  if (!cambiado) {
+                                    avisarSinStock(item['nombre'].toString());
+                                  }
+                                },
                                 icon: const Icon(Icons.add_circle_outline),
                               ),
                             ],

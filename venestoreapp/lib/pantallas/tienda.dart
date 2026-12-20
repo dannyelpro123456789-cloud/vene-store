@@ -6,6 +6,7 @@ import '../servicios/sesion.dart';
 import 'caja.dart';
 import 'almacen.dart';
 import 'login.dart';
+import 'master.dart';
 import 'politica.dart';
 
 class PantallaTienda extends StatefulWidget {
@@ -37,6 +38,31 @@ class EstadoPantallaTienda extends State<PantallaTienda> {
       appBar: AppBar(
         title: Text(sesion.nombreTienda),
         actions: [
+          if (sesion.enModoDemo)
+            IconButton(
+              tooltip: 'Volver al panel Master',
+              icon: const Icon(Icons.admin_panel_settings_outlined),
+              onPressed: () async {
+                final navegador = Navigator.of(context);
+                try {
+                  await sesion.volverAMaster();
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          mensajeDeError(error, 'No se pudo volver al panel'),
+                        ),
+                      ),
+                    );
+                  }
+                  return;
+                }
+                navegador.pushReplacement(
+                  MaterialPageRoute(builder: (_) => const PantallaMaster()),
+                );
+              },
+            ),
           ActionChip(
             avatar: const Icon(Icons.currency_exchange, size: 18),
             label: Text('Bs. ${sesion.tasaDia.toStringAsFixed(2)}'),

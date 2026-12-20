@@ -108,6 +108,7 @@ void main() {
       'codigo': '00001',
       'nombre': 'Producto de prueba',
       'precioUsd': 2.5,
+      'stock': 10,
     });
 
     sesion.cambiarCantidad('00001', 3);
@@ -191,5 +192,49 @@ void main() {
     await expectLater(sesion.eliminarCuenta('mala'), throwsA(isA<DioException>()));
 
     expect(sesion.token, 'token-prueba');
+  });
+
+  test('el carrito no deja pasar del stock disponible', () {
+    final sesion = EstadoSesion();
+    final producto = {
+      'codigo': '00001',
+      'nombre': 'Harina',
+      'precioUsd': 2.0,
+      'stock': 2,
+    };
+
+    expect(sesion.agregarAlCarrito(producto), isTrue);
+    expect(sesion.agregarAlCarrito(producto), isTrue);
+    expect(sesion.agregarAlCarrito(producto), isFalse); // ya son 2 de 2
+    expect(sesion.carrito.single['cantidad'], 2);
+
+    expect(sesion.cambiarCantidad('00001', 3), isFalse);
+    expect(sesion.carrito.single['cantidad'], 2);
+    expect(sesion.cambiarCantidad('00001', 1), isTrue);
+  });
+
+  test('un producto sin stock no se agrega al carrito', () {
+    final sesion = EstadoSesion();
+
+    final agregado = sesion.agregarAlCarrito({
+      'codigo': '00002',
+      'nombre': 'Agotado',
+      'precioUsd': 1.0,
+      'stock': 0,
+    });
+
+    expect(agregado, isFalse);
+    expect(sesion.carrito, isEmpty);
+  });
+
+  test('editar producto con solo el precio envía solo ese campo', () async {
+    final adaptador = AdaptadorHttpFalso(200, {'mensaje': 'ok'});
+    Api.cliente.httpClientAdapter = adaptador;
+
+    try {
+      await EstadoSesion().editarProducto(codigo: '00001', precioUsd: 3.0);
+    } catch (_) {}
+
+    expect(adaptador.solicitudes.first.data, {'precioUsd': 3.0});
   });
 }
