@@ -223,7 +223,7 @@ def ejecutarFlujos(base, clienteMongo, nombreDb, correoMaster, claveMaster):
     comprobar(llamada(base, "POST", "/cierre/guardar", token=tokenTienda)[0], 200, "guardar cierre")
     comprobar(llamada(base, "GET", "/cierre/historial", token=tokenTienda)[0], 200, "historial cierres")
 
-    comprobar(llamada(base, "POST", "/master/demo", token=tokenMaster)[0], 200, "sesión demo")
+    comprobar(llamada(base, "POST", "/master/demo", token=tokenMaster)[0], 404, "la sesión demo ya no existe")
     comprobar(llamada(
         base,
         "PATCH",

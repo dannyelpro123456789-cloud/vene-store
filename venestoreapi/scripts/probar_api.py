@@ -9,13 +9,16 @@ Uso (con la API ya corriendo y su .env configurado):
 Lee MASTERCORREO / MASTERCLAVE / MONGOURL del .env (o pide la clave por
 teclado). No imprime ninguna clave ni la cadena de conexion.
 
-Trabaja SOLO en la tienda demo del master: crea un producto de prueba, lo
-vende, anula la venta, guarda el cierre y borra el producto. No toca tiendas
-reales. Si algo falla en el medio, puede quedar un producto "ZZ-PRUEBA".
+Crea una tienda temporal de prueba (la activa con el master), crea un
+producto, lo vende, anula la venta, guarda el cierre y al final borra la
+tienda temporal con todo lo que tenga. No toca tiendas reales. Si algo falla
+en el medio puede quedar una tienda "Tienda de prueba": borrala desde el
+panel Master o con /cuenta/eliminar.
 """
 import getpass
 import json
 import os
+import secrets
 import sys
 import urllib.error
 import urllib.request
@@ -74,12 +77,24 @@ def ejecutar(pedir, correo, clave, mostrar=print):
         paso("Login del master", codigo == 200, f"HTTP {codigo} {_detalle(r)}")
         master = r["token"]
 
-        codigo, r = pedir("POST", "/master/demo", token=master)
-        paso("Abrir la tienda demo", codigo == 200, f"HTTP {codigo} {_detalle(r)}")
-        token = r["token"]
+        correo_prueba = f"prueba-{secrets.token_hex(4)}@venestore.com"
+        clave_prueba = secrets.token_urlsafe(16)
+        codigo, r = pedir("POST", "/registro", {
+            "correo": correo_prueba, "clave": clave_prueba,
+            "nombreTienda": "Tienda de prueba", "encargado": "Prueba"})
+        paso("Crear una tienda temporal de prueba", codigo == 200,
+             f"HTTP {codigo} {_detalle(r)}")
+        id_prueba = r["idTienda"]
 
-        # Por si una prueba anterior quedo a medias.
-        pedir("DELETE", f"/productos/{CODIGO_PRUEBA}", token=token)
+        codigo, r = pedir("PATCH", f"/tienda/{id_prueba}/estado",
+                          {"estado": "activa"}, master)
+        paso("Activar la tienda de prueba", codigo == 200, f"HTTP {codigo}")
+
+        codigo, r = pedir("POST", "/login",
+                          {"correo": correo_prueba, "clave": clave_prueba})
+        paso("Login de la tienda de prueba", codigo == 200,
+             f"HTTP {codigo} {_detalle(r)}")
+        token = r["token"]
 
         codigo, r = pedir("POST", "/productos", {
             "codigo": CODIGO_PRUEBA, "nombre": "Producto de prueba",
@@ -138,8 +153,9 @@ def ejecutar(pedir, correo, clave, mostrar=print):
         resultados.append(("error inesperado", False))
     finally:
         if token:
-            codigo, _ = pedir("DELETE", f"/productos/{CODIGO_PRUEBA}", token=token)
-            mostrar(f"  [{'OK' if codigo == 200 else '--'}] Limpieza: borrar producto de prueba")
+            codigo, _ = pedir("POST", "/cuenta/eliminar",
+                              {"clave": clave_prueba}, token)
+            mostrar(f"  [{'OK' if codigo == 200 else '--'}] Limpieza: borrar la tienda de prueba")
 
     fallos = [n for n, ok in resultados if not ok]
     return len(resultados) - len(fallos), fallos

@@ -11,8 +11,6 @@ import 'errores.dart';
 
 class EstadoSesion extends ChangeNotifier {
   String token = '';
-  // Token del master mientras está dentro de Bodega Demo (para poder volver).
-  String tokenMasterRespaldo = '';
   String rol = '';
   String nombreTienda = '';
   String idTienda = '';
@@ -32,7 +30,6 @@ class EstadoSesion extends ChangeNotifier {
   /// Ventas hechas sin conexión que todavía no llegaron al servidor.
   List<Map<String, dynamic>> ventasPendientes = [];
   bool sinConexion = false;
-  bool get enModoDemo => tokenMasterRespaldo.isNotEmpty;
   bool sincronizando = false;
   Timer? _temporizador;
   final Random _azar = Random.secure();
@@ -104,7 +101,6 @@ class EstadoSesion extends ChangeNotifier {
     ventasPendientes = [];
     sinConexion = false;
     token = '';
-    tokenMasterRespaldo = '';
     rol = '';
     nombreTienda = '';
     idTienda = '';
@@ -148,43 +144,7 @@ class EstadoSesion extends ChangeNotifier {
     );
 
     final datos = Map<String, dynamic>.from(respuesta.data as Map);
-    tokenMasterRespaldo = '';
     await guardarSesion(datos);
-  }
-
-  /// El master abre la tienda demo: la API le entrega una sesión de la demo,
-  /// y se guarda el token master para poder volver sin iniciar sesión otra vez.
-  Future<void> abrirModoDemo() async {
-    final respuesta = await Api.cliente.post('/master/demo');
-    final datos = Map<String, dynamic>.from(respuesta.data as Map);
-    tokenMasterRespaldo = token;
-    await guardarSesion(datos);
-  }
-
-  /// Restaura la sesión del panel Master cuando se sale de Bodega Demo.
-  Future<void> volverAMaster() async {
-    if (tokenMasterRespaldo.isEmpty) return;
-
-    final tokenMaster = tokenMasterRespaldo;
-    tokenMasterRespaldo = '';
-    detenerSincronizacionAutomatica();
-    token = tokenMaster;
-    carrito.clear();
-    productos = [];
-    _productosBase = [];
-    cuaderno = {};
-    resumenCierre = {};
-    historialCierres = [];
-    ventasHoy = [];
-    ventasPendientes = [];
-    sinConexion = false;
-
-    await Api.almacenSeguro.write(key: 'token', value: token);
-
-    final respuesta = await Api.cliente.get('/sesion');
-    _aplicarDatosSesion(Map<String, dynamic>.from(respuesta.data as Map));
-    await AlmacenLocal.guardarPerfil(_perfilActual());
-    notifyListeners();
   }
 
   Future<void> guardarSesion(Map<String, dynamic> datos) async {

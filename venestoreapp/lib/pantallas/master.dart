@@ -1,11 +1,8 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
 import 'login.dart';
-import 'tienda.dart';
 
 class PantallaMaster extends StatefulWidget {
   const PantallaMaster({super.key});
@@ -21,30 +18,6 @@ class EstadoPantallaMaster extends State<PantallaMaster> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<EstadoSesion>().cargarTiendasMaster();
     });
-  }
-
-  Future<void> abrirModoDemo() async {
-    final sesion = context.read<EstadoSesion>();
-
-    try {
-      await sesion.abrirModoDemo();
-    } on DioException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            mensajeDeError(error, 'No se pudo abrir la tienda demo'),
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const PantallaTienda()),
-    );
   }
 
   @override
@@ -73,18 +46,6 @@ class EstadoPantallaMaster extends State<PantallaMaster> {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: FilledButton.icon(
-                onPressed: abrirModoDemo,
-                icon: const Icon(Icons.play_circle_outline),
-                label: const Text('Entrar a Bodega Demo (Modo Presentación)'),
-              ),
-            ),
-          ),
           Expanded(
             child: sesion.tiendasMaster.isEmpty
                 ? const Center(child: Text('No hay tiendas registradas'))

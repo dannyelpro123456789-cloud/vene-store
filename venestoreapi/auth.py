@@ -39,7 +39,6 @@ CLAVES_PUBLICAS_ANTIGUAS = {
 }
 
 LARGO_MINIMO_CLAVE_MASTER = 12
-HORAS_SESION_DEMO = 4
 
 # Hash falso: el login tarda lo mismo exista o no el correo.
 HASH_FALSO = encriptarClave(token_urlsafe(16))
@@ -189,41 +188,26 @@ async def asegurarMaster():
         )
 
 
-async def asegurarDemo():
-    # La tienda demo solo se abre desde el panel master (/master/demo),
-    # por eso su clave es aleatoria y nadie la conoce.
+async def retirarDemo():
+    # La tienda demo ya no se usa. Si quedó en la base de una versión
+    # anterior, se suspende y, si aún tenía la clave pública antigua, se
+    # reemplaza. No se borran sus datos.
     demo = await tiendas.find_one({"idTienda": "demo"})
-
     if demo is None:
-        ahora = datetime.now(timezone.utc)
-
-        await tiendas.insert_one({
-            "idTienda": "demo",
-            "correo": "demo@venestore.com",
-            "clave": encriptarClave(token_urlsafe(32)),
-            "tienda": "Bodega Demo",
-            "rol": "tienda",
-            "estado": "activa",
-            "tasa": 40.0,
-            "telefono": "04140000000",
-            "fecha": ahora,
-            "cobro": ahora + timedelta(days=30),
-        })
         return
 
-    if verificarClave(
-        CLAVES_PUBLICAS_ANTIGUAS["demo"],
-        demo.get("clave", ""),
-    ):
-        await tiendas.update_one(
-            {"idTienda": "demo"},
-            {"$set": {"clave": encriptarClave(token_urlsafe(32))}},
-        )
+    cambios = {}
+    if demo.get("estado") != "suspendida":
+        cambios["estado"] = "suspendida"
+    if verificarClave(CLAVES_PUBLICAS_ANTIGUAS["demo"], demo.get("clave", "")):
+        cambios["clave"] = encriptarClave(token_urlsafe(32))
+    if cambios:
+        await tiendas.update_one({"idTienda": "demo"}, {"$set": cambios})
 
 
 async def iniciarDatos():
     await asegurarMaster()
-    await asegurarDemo()
+    await retirarDemo()
 
 
 def respuestaSesion(tienda: dict, token: str) -> dict:
@@ -335,32 +319,6 @@ async def registrarTienda(entrada: ModeloRegistro, request: Request):
         "estado": "pendiente",
         "proximoCobro": fechaTexto(nuevaTienda["cobro"]),
     }
-
-
-@enrutadorAuth.post("/master/demo")
-async def abrirTiendaDemo(
-    tiendaSesion: dict = Depends(tiendaActual),
-):
-    if tiendaSesion.get("rol") != "master":
-        raise HTTPException(
-            403,
-            "Acceso exclusivo para rol master",
-        )
-
-    demo = await tiendas.find_one({"idTienda": "demo"})
-
-    if not demo:
-        raise HTTPException(404, "La tienda demo no existe")
-
-    if demo.get("estado") != "activa":
-        raise HTTPException(403, "La tienda demo esta suspendida")
-
-    token = crearToken(
-        {"idTienda": "demo", "rol": "tienda"},
-        horasValidez=HORAS_SESION_DEMO,
-    )
-
-    return respuestaSesion(demo, token)
 
 
 @enrutadorAuth.get("/tiendas")
