@@ -98,7 +98,9 @@ class EstadoPantallaLogin extends State<PantallaLogin> {
             left: 20,
             right: 20,
             top: 20,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom +
+                MediaQuery.of(ctx).padding.bottom +
+                20,
           ),
           child: SingleChildScrollView(
             child: Column(
