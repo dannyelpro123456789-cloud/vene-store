@@ -422,8 +422,8 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Escanear código'),
         content: SizedBox(
-          width: 280,
-          height: 240,
+          width: 320,
+          height: 360,
           child: MobileScanner(
             onDetect: (captura) {
               if (codigoLeido) return;
