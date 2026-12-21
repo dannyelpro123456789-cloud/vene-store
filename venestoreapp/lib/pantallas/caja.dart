@@ -25,22 +25,34 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
     final consulta = texto.trim().toLowerCase();
     if (consulta.isEmpty) return;
 
-    final encontrado = sesion.productos.firstWhere(
-      (producto) =>
-          producto['codigo'].toString().toLowerCase() == consulta ||
-          producto['nombre'].toString().toLowerCase().contains(consulta),
-      orElse: () => null,
-    );
-
-    if (encontrado != null) {
-      final agregado = sesion.agregarAlCarrito(
-        Map<String, dynamic>.from(encontrado),
+    try {
+      final encontrado = sesion.productos.firstWhere(
+        (producto) =>
+            producto['codigo'].toString().toLowerCase() == consulta ||
+            producto['nombre'].toString().toLowerCase().contains(consulta),
+        orElse: () => null,
       );
-      controlBusqueda.clear();
-      if (!agregado) avisarSinStock(encontrado['nombre'].toString());
-    } else {
+
+      if (encontrado != null) {
+        final agregado = sesion.agregarAlCarrito(
+          Map<String, dynamic>.from(encontrado),
+        );
+        controlBusqueda.clear();
+        if (!agregado) avisarSinStock(encontrado['nombre'].toString());
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Producto "$texto" no encontrado '
+              '(${sesion.productos.length} productos cargados)',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      // Que un dato raro de un producto no deje la búsqueda muda.
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Producto "$texto" no encontrado')),
+        SnackBar(content: Text('No se pudo buscar: $error')),
       );
     }
   }
