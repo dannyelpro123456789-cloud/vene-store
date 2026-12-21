@@ -238,6 +238,7 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
               Expanded(
                 child: TextField(
                   controller: controlBusqueda,
+                  textInputAction: TextInputAction.search,
                   onSubmitted: (valor) => buscarYAgregar(sesion, valor),
                   decoration: InputDecoration(
                     hintText: 'Código (ej. 00001) o nombre...',
