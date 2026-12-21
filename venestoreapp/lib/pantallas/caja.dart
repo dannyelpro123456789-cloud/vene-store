@@ -26,17 +26,10 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
     if (consulta.isEmpty) return;
 
     try {
-      final encontrado = sesion.productos.firstWhere(
-        (producto) =>
-            producto['codigo'].toString().toLowerCase() == consulta ||
-            producto['nombre'].toString().toLowerCase().contains(consulta),
-        orElse: () => null,
-      );
+      final encontrado = sesion.buscarProducto(consulta);
 
       if (encontrado != null) {
-        final agregado = sesion.agregarAlCarrito(
-          Map<String, dynamic>.from(encontrado),
-        );
+        final agregado = sesion.agregarAlCarrito(encontrado);
         controlBusqueda.clear();
         if (!agregado) avisarSinStock(encontrado['nombre'].toString());
       } else {

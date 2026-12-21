@@ -321,6 +321,26 @@ class EstadoSesion extends ChangeNotifier {
     await cargarProductos();
   }
 
+  /// Busca un producto por código exacto o por parte del nombre. Se recorre
+  /// la lista a mano: `productos` puede ser una lista tipada y `firstWhere`
+  /// con `orElse: () => null` falla en ese caso.
+  Map<String, dynamic>? buscarProducto(String texto) {
+    final consulta = texto.trim().toLowerCase();
+    if (consulta.isEmpty) return null;
+
+    for (final producto in productos) {
+      if (producto['codigo'].toString().toLowerCase() == consulta) {
+        return Map<String, dynamic>.from(producto as Map);
+      }
+    }
+    for (final producto in productos) {
+      if (producto['nombre'].toString().toLowerCase().contains(consulta)) {
+        return Map<String, dynamic>.from(producto as Map);
+      }
+    }
+    return null;
+  }
+
   /// Agrega un producto al carrito respetando el stock disponible.
   /// Devuelve false si no hay suficiente stock para agregar una unidad más.
   bool agregarAlCarrito(Map<String, dynamic> producto) {

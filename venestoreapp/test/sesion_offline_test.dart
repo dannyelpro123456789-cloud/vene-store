@@ -291,4 +291,16 @@ void main() {
       expect(RegExp(r'^[0-9a-f]{32}$').hasMatch(id), isTrue);
     }
   });
+
+  test('buscarProducto encuentra por código y por nombre con la lista tipada',
+      () async {
+    final sesion = sesionDeTienda();
+    await sesion.cargarProductos();
+
+    expect(sesion.buscarProducto('00001')?['codigo'], '00001');
+    expect(sesion.buscarProducto('  00001 ')?['codigo'], '00001');
+    expect(sesion.buscarProducto('harina')?['codigo'], '00001');
+    expect(sesion.buscarProducto('no existe'), isNull);
+    expect(sesion.buscarProducto('   '), isNull);
+  });
 }
