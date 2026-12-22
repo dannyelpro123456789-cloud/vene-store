@@ -116,6 +116,35 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
     }
   }
 
+  String _fechaHora(DateTime f) {
+    String dos(int n) => n.toString().padLeft(2, '0');
+    return '${dos(f.day)}/${dos(f.month)}/${f.year}  ${dos(f.hour)}:${dos(f.minute)}';
+  }
+
+  Widget _filaComprobante(
+    String etiqueta,
+    String valor, {
+    bool grande = false,
+    Color? color,
+  }) {
+    final estilo = TextStyle(
+      fontSize: grande ? 20 : 15,
+      fontWeight: grande ? FontWeight.bold : FontWeight.w500,
+      color: color,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(child: Text(etiqueta, style: estilo)),
+          const SizedBox(width: 12),
+          Text(valor, style: estilo),
+        ],
+      ),
+    );
+  }
+
   Future<void> mostrarComprobante(Map<String, dynamic> comprobante) async {
     final articulos = (comprobante['items'] as List<dynamic>? ?? const [])
         .map((item) => Map<String, dynamic>.from(item as Map))
@@ -124,55 +153,125 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
     final totalBs = ((comprobante['totalBs'] ?? 0) as num).toDouble();
     final montoPagado = ((comprobante['montoPagado'] ?? 0) as num).toDouble();
     final moneda = comprobante['monedaPago']?.toString() ?? monedaPago;
+    final pagoEnBs = moneda == 'Bs';
     final pendiente = comprobante['pendiente'] == true;
+    final tasa = totalUsd > 0 ? totalBs / totalUsd : 0.0;
+    final ahora = DateTime.now();
 
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(pendiente ? 'Venta guardada sin conexión' : 'Venta completada'),
-        content: SizedBox(
-          width: 360,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final item in articulos)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Text(
-                      '${item['nombre']} x${item['cantidad']}  '
-                      r'$'
-                      '${((item['subtotalUsd'] ?? 0) as num).toStringAsFixed(2)}',
+      builder: (context) {
+        final esquema = Theme.of(context).colorScheme;
+        return AlertDialog(
+          icon: Icon(
+            pendiente ? Icons.cloud_off : Icons.check_circle,
+            size: 48,
+            color: pendiente ? esquema.tertiary : esquema.primary,
+          ),
+          title: Text(
+            pendiente ? 'Venta guardada sin conexión' : '¡Venta registrada!',
+            textAlign: TextAlign.center,
+          ),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    _fechaHora(ahora),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: esquema.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 14),
+                  for (final item in articulos)
+                    Builder(
+                      builder: (_) {
+                        final cantidad = ((item['cantidad'] ?? 1) as num).toInt();
+                        final subtotal =
+                            ((item['subtotalUsd'] ?? 0) as num).toDouble();
+                        final unitario = cantidad > 0 ? subtotal / cantidad : 0.0;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${item['nombre']}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      '$cantidad × \$${unitario.toStringAsFixed(2)}',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: esquema.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                '\$${subtotal.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
+                  const Divider(height: 24),
+                  _filaComprobante(
+                    'Total en bolívares',
+                    'Bs. ${totalBs.toStringAsFixed(2)}',
+                    grande: pagoEnBs,
+                    color: pagoEnBs ? esquema.primary : null,
                   ),
-                const Divider(),
-                Text('Total: Bs. ${totalBs.toStringAsFixed(2)}'),
-                Text('Referencia: \$${totalUsd.toStringAsFixed(2)}'),
-                const SizedBox(height: 8),
-                Text(
-                  'Pagado: ${moneda == 'Bs' ? 'Bs. ' : r'$'}'
-                  '${montoPagado.toStringAsFixed(2)}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                if (pendiente) ...[
-                  const SizedBox(height: 12),
-                  const Text(
-                    'No hay conexión: la venta quedó guardada en el teléfono '
-                    'y se enviará sola cuando vuelva internet.',
+                  _filaComprobante(
+                    'Total en dólares',
+                    '\$${totalUsd.toStringAsFixed(2)}',
+                    grande: !pagoEnBs,
+                    color: !pagoEnBs ? esquema.primary : null,
                   ),
+                  if (tasa > 0)
+                    _filaComprobante(
+                      'Tasa del día',
+                      'Bs. ${tasa.toStringAsFixed(2)} por \$1',
+                    ),
+                  const Divider(height: 24),
+                  _filaComprobante(
+                    pagoEnBs ? 'Cliente pagó en bolívares' : 'Cliente pagó en dólares',
+                    '${pagoEnBs ? 'Bs. ' : '\$'}${montoPagado.toStringAsFixed(2)}',
+                    grande: true,
+                  ),
+                  if (pendiente) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      'No hay conexión: la venta quedó guardada en el teléfono '
+                      'y se enviará sola cuando vuelva internet.',
+                      style: TextStyle(color: esquema.onSurfaceVariant),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Listo'),
-          ),
-        ],
-      ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Listo'),
+            ),
+          ],
+        );
+      },
     );
   }
 
