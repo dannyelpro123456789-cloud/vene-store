@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
+import '../servicios/datos_codigo.dart';
 import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
 import 'cierre.dart';
@@ -60,7 +61,15 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.qr_code_scanner),
-                    onPressed: () => escanearParaCampo(controlCodigo),
+                    onPressed: () => escanearParaCampo(
+                      controlCodigo,
+                      alLeer: (datos) => autocompletarProducto(
+                        datos,
+                        nombre: controlNombre,
+                        costo: controlCosto,
+                        precio: controlPrecio,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -415,7 +424,45 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
     );
   }
 
-  void escanearParaCampo(TextEditingController destino) {
+  /// Rellena nombre, costo y precio con lo que trae el código, sin pisar lo
+  /// que el usuario ya escribió. Si es un código de barras de envase, intenta
+  /// sugerir el nombre desde una base pública de productos.
+  Future<void> autocompletarProducto(
+    DatosCodigo datos, {
+    required TextEditingController nombre,
+    required TextEditingController costo,
+    required TextEditingController precio,
+  }) async {
+    String formato(double valor) => valor.toString();
+
+    if (datos.nombre != null && nombre.text.trim().isEmpty) {
+      nombre.text = datos.nombre!;
+    }
+    if (datos.costoUsd != null && costo.text.trim().isEmpty) {
+      costo.text = formato(datos.costoUsd!);
+    }
+    if (datos.precioUsd != null && precio.text.trim().isEmpty) {
+      precio.text = formato(datos.precioUsd!);
+    }
+
+    if (nombre.text.trim().isNotEmpty) return;
+    final sugerido = await buscarNombreEnCatalogo(datos.codigo);
+    if (sugerido != null && nombre.text.trim().isEmpty) {
+      nombre.text = sugerido;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nombre sugerido desde la base de productos. Revísalo.'),
+          ),
+        );
+      }
+    }
+  }
+
+  void escanearParaCampo(
+    TextEditingController destino, {
+    void Function(DatosCodigo datos)? alLeer,
+  }) {
     var codigoLeido = false;
     showDialog(
       context: context,
@@ -432,8 +479,10 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
                 codigoLeido = true;
                 HapticFeedback.selectionClick();
                 SystemSound.play(SystemSoundType.alert);
-                destino.text = codigo;
+                final datos = interpretarCodigo(codigo);
+                destino.text = datos.codigo;
                 Navigator.pop(ctx);
+                alLeer?.call(datos);
               }
             },
           ),

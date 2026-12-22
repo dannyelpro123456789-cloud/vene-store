@@ -5,6 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../servicios/errores.dart';
+import '../servicios/datos_codigo.dart';
 import '../servicios/sesion.dart';
 import 'pendientes.dart';
 
@@ -82,7 +83,7 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
                     HapticFeedback.selectionClick();
                     SystemSound.play(SystemSoundType.alert);
                     Navigator.pop(ctx);
-                    buscarYAgregar(sesion, codigo);
+                    buscarYAgregar(sesion, interpretarCodigo(codigo).codigo);
                   }
                 },
               ),

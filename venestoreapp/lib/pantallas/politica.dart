@@ -68,7 +68,11 @@ class PantallaPolitica extends StatelessWidget {
               '3. Cámara',
               'La cámara se usa solo para leer códigos de barras de tus '
                   'productos. Las imágenes no se guardan ni se envían; solo se '
-                  'usa el número del código leído.',
+                  'usa el número del código leído. Al crear un producto con un '
+                  'código de barras, la app puede consultar ese número en Open '
+                  'Food Facts (una base pública de productos) para sugerir el '
+                  'nombre. Solo se envía el número del código, sin datos de tu '
+                  'tienda ni de tu cuenta.',
             ),
             seccion(
               '4. Con quién se comparten',
