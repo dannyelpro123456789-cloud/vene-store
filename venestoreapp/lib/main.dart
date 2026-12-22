@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'servicios/api.dart';
@@ -7,7 +8,14 @@ import 'pantallas/login.dart';
 import 'pantallas/master.dart';
 import 'pantallas/tienda.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // La app está pensada para usarse de pie (teléfono vertical).
+  await SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
+
   final problema = Api.problemaDeConfiguracion();
   if (problema != null) {
     runApp(
