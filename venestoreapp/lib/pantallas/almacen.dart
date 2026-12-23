@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../servicios/datos_codigo.dart';
 import '../servicios/errores.dart';
+import '../servicios/sonido.dart';
 import '../servicios/sesion.dart';
 import 'cierre.dart';
 import 'ventas_hoy.dart';
@@ -478,7 +479,7 @@ class EstadoPantallaAlmacen extends State<PantallaAlmacen> {
               if (codigo != null && codigo.isNotEmpty) {
                 codigoLeido = true;
                 HapticFeedback.selectionClick();
-                SystemSound.play(SystemSoundType.alert);
+                Sonido.beep();
                 final datos = interpretarCodigo(codigo);
                 destino.text = datos.codigo;
                 Navigator.pop(ctx);

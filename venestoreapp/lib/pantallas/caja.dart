@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../servicios/errores.dart';
 import '../servicios/datos_codigo.dart';
 import '../servicios/sesion.dart';
+import '../servicios/sonido.dart';
 import 'pendientes.dart';
 
 class PantallaCaja extends StatefulWidget {
@@ -81,7 +82,7 @@ class EstadoPantallaCaja extends State<PantallaCaja> {
                   if (codigo != null && codigo.isNotEmpty) {
                     codigoLeido = true;
                     HapticFeedback.selectionClick();
-                    SystemSound.play(SystemSoundType.alert);
+                    Sonido.beep();
                     Navigator.pop(ctx);
                     buscarYAgregar(sesion, interpretarCodigo(codigo).codigo);
                   }
