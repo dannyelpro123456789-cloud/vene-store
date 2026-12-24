@@ -101,6 +101,17 @@ class ModeloRegistro(BaseModel):
         return valor
 
 
+class ModeloClaveTienda(BaseModel):
+    clave: str = Field(min_length=8, max_length=72)
+
+    @field_validator("clave")
+    @classmethod
+    def validarLargoClave(cls, valor):
+        if len(valor.encode("utf-8")) > LARGO_MAXIMO_CLAVE_BYTES:
+            raise ValueError("La contraseña es demasiado larga")
+        return valor
+
+
 class ModeloEstadoTienda(BaseModel):
     estado: Literal["activa", "pendiente", "suspendida"]
 
@@ -339,6 +350,7 @@ async def listarTiendas(
             "idTienda": doc.get("idTienda", ""),
             "nombreTienda": doc.get("tienda", ""),
             "encargado": doc.get("encargado", ""),
+            "correo": doc.get("correo", ""),
             "telefono": doc.get("telefono", ""),
             "estado": doc.get("estado", ""),
             "proximoCobro": fechaTexto(doc.get("cobro", "")),
@@ -377,6 +389,38 @@ async def cambiarEstadoTienda(
         "idTienda": idTienda,
         "estado": entrada.estado,
     }
+
+
+@enrutadorAuth.patch("/tienda/{idTienda}/clave")
+async def cambiarClaveTienda(
+    idTienda: str,
+    entrada: ModeloClaveTienda,
+    tiendaSesion: dict = Depends(tiendaActual),
+):
+    """El master asigna una contraseña nueva a una tienda que la olvidó.
+
+    Las contraseñas se guardan cifradas y no se pueden ver: lo que sí se puede
+    es reemplazarlas. El master comunica la nueva al dueño por su cuenta y el
+    dueño debería cambiarla cuando entre."""
+    if tiendaSesion.get("rol") != "master":
+        raise HTTPException(
+            403,
+            "Acceso exclusivo para rol master",
+        )
+
+    tienda = await tiendas.find_one({"idTienda": idTienda})
+    if not tienda or tienda.get("rol") == "master":
+        raise HTTPException(404, "Tienda no encontrada")
+
+    await tiendas.update_one(
+        {"idTienda": idTienda},
+        {"$set": {
+            "clave": encriptarClave(entrada.clave),
+            "claveCambiadaEn": datetime.now(timezone.utc),
+        }},
+    )
+
+    return {"mensaje": "Contraseña actualizada", "idTienda": idTienda}
 
 
 @enrutadorAuth.post("/cuenta/eliminar")

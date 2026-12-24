@@ -692,4 +692,12 @@ class EstadoSesion extends ChangeNotifier {
 
     await cargarTiendasMaster();
   }
+
+  /// El master asigna una contraseña nueva a una tienda que la olvidó.
+  Future<void> cambiarClaveTienda(String id, String claveNueva) async {
+    await Api.cliente.patch(
+      '/tienda/$id/clave',
+      data: {'clave': claveNueva},
+    );
+  }
 }

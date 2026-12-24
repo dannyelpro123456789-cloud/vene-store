@@ -1,6 +1,11 @@
+import 'dart:math';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../servicios/errores.dart';
 import '../servicios/sesion.dart';
 import 'login.dart';
 
@@ -12,6 +17,125 @@ class PantallaMaster extends StatefulWidget {
 }
 
 class EstadoPantallaMaster extends State<PantallaMaster> {
+  /// Contraseña aleatoria fácil de dictar: sin letras ni números parecidos.
+  String generarClave() {
+    const caracteres = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final azar = Random.secure();
+    return List.generate(
+      10,
+      (_) => caracteres[azar.nextInt(caracteres.length)],
+    ).join();
+  }
+
+  Future<void> cambiarClave(Map<String, dynamic> tienda) async {
+    final sesion = context.read<EstadoSesion>();
+    final control = TextEditingController();
+    final nombre = tienda['nombreTienda']?.toString() ?? 'la tienda';
+
+    final claveNueva = await showDialog<String>(
+      context: context,
+      builder: (dialogo) => StatefulBuilder(
+        builder: (dialogo, actualizar) => AlertDialog(
+          title: const Text('Nueva contraseña'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$nombre\n${tienda['correo'] ?? ''}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: control,
+                decoration: const InputDecoration(
+                  labelText: 'Contraseña nueva (mínimo 8)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.auto_fix_high),
+                  label: const Text('Generar una'),
+                  onPressed: () => actualizar(() {
+                    control.text = generarClave();
+                  }),
+                ),
+              ),
+              const Text(
+                'Las contraseñas no se pueden ver, solo reemplazar. '
+                'Díctasela al dueño y pídele que la cambie al entrar.',
+                style: TextStyle(fontSize: 13),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogo),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final texto = control.text.trim();
+                if (texto.length < 8) return;
+                Navigator.pop(dialogo, texto);
+              },
+              child: const Text('Cambiar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    control.dispose();
+    if (claveNueva == null || !mounted) return;
+
+    try {
+      await sesion.cambiarClaveTienda(tienda['idTienda'].toString(), claveNueva);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogo) => AlertDialog(
+          title: const Text('Contraseña cambiada'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(nombre),
+              const SizedBox(height: 12),
+              SelectableText(
+                claveNueva,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text('Anótala y díctasela al dueño. No se vuelve a mostrar.'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Clipboard.setData(ClipboardData(text: claveNueva)),
+              child: const Text('Copiar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogo),
+              child: const Text('Listo'),
+            ),
+          ],
+        ),
+      );
+    } on DioException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(mensajeDeError(error, 'No se pudo cambiar'))),
+      );
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -62,15 +186,30 @@ class EstadoPantallaMaster extends State<PantallaMaster> {
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
+                            '${tienda['correo'] ?? ''}\n'
                             'Tel: ${tienda['telefono'] ?? '-'} · Próximo cobro: ${tienda['proximoCobro'] ?? '-'}',
                           ),
-                          trailing: Switch(
-                            value: activa,
-                            activeThumbColor: Colors.green,
-                            onChanged: (valor) => sesion.cambiarEstadoTienda(
-                              tienda['idTienda'].toString(),
-                              valor ? 'activa' : 'suspendida',
-                            ),
+                          isThreeLine: true,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Cambiar contraseña',
+                                icon: const Icon(Icons.key),
+                                onPressed: () => cambiarClave(
+                                  Map<String, dynamic>.from(tienda as Map),
+                                ),
+                              ),
+                              Switch(
+                                value: activa,
+                                activeThumbColor: Colors.green,
+                                onChanged: (valor) =>
+                                    sesion.cambiarEstadoTienda(
+                                  tienda['idTienda'].toString(),
+                                  valor ? 'activa' : 'suspendida',
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       );
