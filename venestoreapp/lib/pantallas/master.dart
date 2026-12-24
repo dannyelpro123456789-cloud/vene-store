@@ -29,65 +29,16 @@ class EstadoPantallaMaster extends State<PantallaMaster> {
 
   Future<void> cambiarClave(Map<String, dynamic> tienda) async {
     final sesion = context.read<EstadoSesion>();
-    final control = TextEditingController();
     final nombre = tienda['nombreTienda']?.toString() ?? 'la tienda';
 
     final claveNueva = await showDialog<String>(
       context: context,
-      builder: (dialogo) => StatefulBuilder(
-        builder: (dialogo, actualizar) => AlertDialog(
-          title: const Text('Nueva contraseña'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '$nombre\n${tienda['correo'] ?? ''}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: control,
-                decoration: const InputDecoration(
-                  labelText: 'Contraseña nueva (mínimo 8)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  icon: const Icon(Icons.auto_fix_high),
-                  label: const Text('Generar una'),
-                  onPressed: () => actualizar(() {
-                    control.text = generarClave();
-                  }),
-                ),
-              ),
-              const Text(
-                'Las contraseñas no se pueden ver, solo reemplazar. '
-                'Díctasela al dueño y pídele que la cambie al entrar.',
-                style: TextStyle(fontSize: 13),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogo),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final texto = control.text.trim();
-                if (texto.length < 8) return;
-                Navigator.pop(dialogo, texto);
-              },
-              child: const Text('Cambiar'),
-            ),
-          ],
-        ),
+      builder: (_) => _DialogoClaveNueva(
+        nombre: nombre,
+        correo: tienda['correo']?.toString() ?? '',
+        generarClave: generarClave,
       ),
     );
-    control.dispose();
     if (claveNueva == null || !mounted) return;
 
     try {
@@ -218,6 +169,88 @@ class EstadoPantallaMaster extends State<PantallaMaster> {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// Pide la contraseña nueva. El campo de texto vive en este widget para que
+/// se libere cuando el diálogo ya terminó de cerrarse.
+class _DialogoClaveNueva extends StatefulWidget {
+  const _DialogoClaveNueva({
+    required this.nombre,
+    required this.correo,
+    required this.generarClave,
+  });
+
+  final String nombre;
+  final String correo;
+  final String Function() generarClave;
+
+  @override
+  State<_DialogoClaveNueva> createState() => _EstadoDialogoClaveNueva();
+}
+
+class _EstadoDialogoClaveNueva extends State<_DialogoClaveNueva> {
+  final control = TextEditingController();
+
+  @override
+  void dispose() {
+    control.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Nueva contraseña'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${widget.nombre}\n${widget.correo}',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: control,
+            decoration: const InputDecoration(
+              labelText: 'Contraseña nueva (mínimo 8)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              icon: const Icon(Icons.auto_fix_high),
+              label: const Text('Generar una'),
+              onPressed: () => setState(() {
+                control.text = widget.generarClave();
+              }),
+            ),
+          ),
+          const Text(
+            'Las contraseñas no se pueden ver, solo reemplazar. '
+            'Díctasela al dueño y pídele que la cambie al entrar.',
+            style: TextStyle(fontSize: 13),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final texto = control.text.trim();
+            if (texto.length < 8) return;
+            Navigator.pop(context, texto);
+          },
+          child: const Text('Cambiar'),
+        ),
+      ],
     );
   }
 }
